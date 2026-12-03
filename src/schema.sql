@@ -130,3 +130,16 @@ CREATE TABLE IF NOT EXISTS welcome_coupons (
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (person_id, store_id)
 );
+
+-- v3: cuenta de empresa con login propio y varias tiendas
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS login_email TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS companies_login_email_idx ON companies (login_email) WHERE login_email IS NOT NULL;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS logo TEXT;
+
+-- v4: saber qué cupones de ZIGEME se usaron (llega en la orden pagada)
+ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ;
+ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS used_purchase_id BIGINT REFERENCES purchases(id);
+ALTER TABLE welcome_coupons ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ;
+ALTER TABLE welcome_coupons ADD COLUMN IF NOT EXISTS used_purchase_id BIGINT REFERENCES purchases(id);
+CREATE INDEX IF NOT EXISTS purchases_store_date_idx ON purchases (store_id, created_at); -- data URL chica (PNG/JPG/WebP)

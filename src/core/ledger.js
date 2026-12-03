@@ -77,6 +77,14 @@ export async function recordSale(pool, store, sale) {
     const purchase = rows[0];
     if (!purchase) return { duplicated: true };
     if (personId) await creditMovements(client, purchase, personId);
+    if (sale.coupons?.length) {
+      for (const t of ['redemptions', 'welcome_coupons']) {
+        await client.query(
+          `UPDATE ${t} SET used_at = now(), used_purchase_id = $3
+           WHERE store_id = $1 AND upper(coupon_code) = ANY($2) AND used_at IS NULL`,
+          [store.id, sale.coupons, purchase.id]);
+      }
+    }
     return { purchase, pending: !personId };
   });
 }

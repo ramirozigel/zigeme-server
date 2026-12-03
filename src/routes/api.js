@@ -156,7 +156,7 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
   // Tiendas adheridas (directorio) con su cupón de bienvenida.
   r.get('/stores', wrap(async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT id, name, url, color, platform, welcome_coupon_pct::float AS "welcomePct" FROM stores
+      `SELECT id, name, url, color, logo, platform, welcome_coupon_pct::float AS "welcomePct" FROM stores
        WHERE status = 'active' ORDER BY name`);
     res.json({ tiendas: rows });
   }));

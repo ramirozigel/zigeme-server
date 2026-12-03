@@ -10,6 +10,7 @@ import { tiendanubeRoutes } from '../src/routes/tiendanube.js';
 import { apiRoutes } from '../src/routes/api.js';
 import { panelRoutes } from '../src/routes/panel.js';
 import { createMailer } from '../src/core/email.js';
+import { companyRoutes } from '../src/routes/company.js';
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -20,15 +21,24 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
 
   // Simula la API de Tienda Nube.
   const llamadas = [];
+  let cuponUsado = '';
   const fakeFetch = async (u, opts = {}) => {
     llamadas.push({ u, method: opts.method || 'GET', body: opts.body });
     const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s });
-    if (u.endsWith('/apps/authorize/token')) return json({ access_token: 'tok', token_type: 'bearer', scope: 'read_orders,write_coupons', user_id: 555 });
+    if (u.endsWith('/apps/authorize/token')) {
+      const otra = JSON.parse(opts.body).code === 'otra';
+      return json({ access_token: 'tok', token_type: 'bearer', scope: 'read_orders,write_coupons', user_id: otra ? 777 : 555 });
+    }
+    if (u.endsWith('/777/store')) return json({ name: { es: 'Segunda Tienda' }, url_with_protocol: 'https://segunda.mitiendanube.com' });
+    if (u.endsWith('/777/webhooks') && opts.method === 'GET') return json([]);
+    if (u.endsWith('/777/webhooks')) return json({ id: 2 }, 201);
     if (u.endsWith('/555/store')) return json({ name: { es: 'Tienda Demo' }, url_with_protocol: 'https://demo.mitiendanube.com', email: 'demo@x.com' });
     if (u.endsWith('/555/webhooks') && opts.method === 'GET') return json([]);
     if (u.endsWith('/555/webhooks')) return json({ id: 1 }, 201);
     if (u.endsWith('/555/orders/9001')) return json({ id: 9001, number: 100, contact_email: 'Ana@Mail.com', contact_identification: '30.123.456',
       total: '26500.00', shipping_cost_customer: '1500.00', currency: 'ARS', payment_status: 'paid', status: 'open' });
+    if (u.endsWith('/555/orders/9002')) return json({ id: 9002, number: 101, contact_email: 'ana@mail.com', contact_identification: '30123456',
+      total: '5000.00', shipping_cost_customer: '0', currency: 'ARS', payment_status: 'paid', status: 'open', coupon: [{ id: 77, code: cuponUsado.toLowerCase() }] });
     if (u.endsWith('/555/coupons')) return json({ id: 77, code: JSON.parse(opts.body).code }, 201);
     return json({ error: 'no simulado ' + u }, 404);
   };
@@ -38,6 +48,7 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
   const app = express();
   const tnr = tiendanubeRoutes({ pool, tn, config, log });
   app.use(tnr.router);
+  app.use('/api/company', companyRoutes({ pool, config }));
   app.use('/api', apiRoutes({ pool, config, adapterFor: () => tn, mailer: createMailer({}) }));
   app.use(panelRoutes({ pool, config }));
   const server = app.listen(0);
@@ -127,11 +138,65 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
     const fin = await (await fetch(`${base}/api/me/points`, { headers: auth })).json();
     assert.equal(fin.saldos.find((s) => s.store_id === null).points, 0);
 
+    // Cuenta de empresa: entra desde Tienda Nube, crea su acceso, vincula otra tienda y administra.
+    assert.match(inst.headers.get('location'), /^\/app#comercio-\d+$/);
+    const fp = await fetch(`${base}/api/company/from-panel`, { method: 'POST', headers: { cookie } });
+    const { token: ct } = await fp.json();
+    const ca = { authorization: `Bearer ${ct}`, 'content-type': 'application/json' };
+    const noAuth = await fetch(`${base}/api/company/me`, { headers: { authorization: `Bearer ${token}` } });
+    assert.equal(noAuth.status, 401); // un token de cliente no sirve para el panel
+    assert.equal((await fetch(`${base}/api/company/credentials`, { method: 'POST', headers: ca, body: JSON.stringify({ name: 'Empresa Demo', email: 'Empresa@Demo.com', password: 'clave-empresa' }) })).status, 200);
+    const cl = await fetch(`${base}/api/company/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'empresa@demo.com', password: 'clave-empresa' }) });
+    assert.equal(cl.status, 200);
+    const { url: linkUrl } = await (await fetch(`${base}/api/company/link`, { method: 'POST', headers: ca })).json();
+    const toTn = await fetch(base + linkUrl, { redirect: 'manual' });
+    const state = new URL(toTn.headers.get('location')).searchParams.get('state');
+    const inst2 = await fetch(`${base}/tiendanube/callback?code=otra&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
+    assert.equal(inst2.status, 302);
+    const me2 = await (await fetch(`${base}/api/company/me`, { headers: ca })).json();
+    assert.deepEqual(me2.tiendas.map((t) => t.name), ['Tienda Demo', 'Segunda Tienda']);
+    assert.equal(me2.empresa.loginEmail, 'empresa@demo.com');
+    const sid = me2.tiendas[0].id;
+    const sum = await (await fetch(`${base}/api/company/stores/${sid}/summary`, { headers: ca })).json();
+    assert.equal(sum.indicadores.canjes, 1);
+    assert.equal(sum.cupones.length, 1);
+    const cli = await (await fetch(`${base}/api/company/stores/${sid}/customers`, { headers: ca })).json();
+    assert.equal(cli.clientes[0].registrado, true);
+    const nr = await fetch(`${base}/api/company/stores/${sid}/rewards`, { method: 'POST', headers: ca, body: JSON.stringify({ title: 'Envío gratis', cost: 50, type: 'shipping' }) });
+    assert.equal(nr.status, 201);
+    const { id: rid } = await nr.json();
+    assert.equal((await (await fetch(`${base}/api/company/stores/${sid}/rewards/${rid}/toggle`, { method: 'POST', headers: ca })).json()).active, false);
+    assert.equal((await fetch(`${base}/api/company/stores/${sid}/sales`, { method: 'POST', headers: ca, body: JSON.stringify({ email: 'nuevo@x.com', amount: 3000 }) })).status, 201);
+    const logo = 'data:image/png;base64,iVBORw0KGgo=';
+    assert.equal((await fetch(`${base}/api/company/stores/${sid}/settings`, { method: 'POST', headers: ca, body: JSON.stringify({ color: '#123456', logo, welcomePct: 20 }) })).status, 200);
+    const malo2 = await fetch(`${base}/api/company/stores/${sid}/settings`, { method: 'POST', headers: ca, body: JSON.stringify({ logo: 'data:text/html;base64,PGI+' }) });
+    assert.equal(malo2.status, 400);
+    const { tiendas: pub } = await (await fetch(`${base}/api/stores`)).json();
+    const t1 = pub.find((t) => Number(t.id) === Number(sid));
+    assert.equal(t1.color, '#123456'); assert.equal(t1.logo, logo); assert.equal(t1.welcomePct, 20);
+    // Otra empresa no puede ver esta tienda
+    // Dashboard: la compra con el cupón del canje lo marca como usado y aparece la recompra
+    cuponUsado = c.couponCode;
+    const pb = JSON.stringify({ store_id: 555, event: 'order/paid', id: 9002 });
+    await fetch(`${base}/webhooks/tiendanube`, { method: 'POST', body: pb, headers: { 'x-linkedstore-hmac-sha256': crypto.createHmac('sha256', 'app-secret').update(pb).digest('hex') } });
+    await fetch(`${base}/api/company/stores/${sid}/sales`, { method: 'POST', headers: ca, body: JSON.stringify({ email: 'ana@mail.com', amount: 2000 }) });
+    await new Promise((r) => setTimeout(r, 300));
+    const dash = (await (await fetch(`${base}/api/company/stores/${sid}/summary`, { headers: ca })).json()).dashboard;
+    assert.equal(dash.cupones.usados, 1);
+    assert.equal(dash.actual.cuponesUsados, 1);
+    assert.equal(dash.recompra.volvieron, 1);
+    assert.equal(dash.semanas.length, 12);
+    assert.ok(dash.actual.ventas >= 10000);
+    const cli2 = await (await fetch(`${base}/api/company/stores/${sid}/customers`, { headers: ca })).json();
+    assert.ok(cli2.clientes.find((x) => x.email === 'ana@mail.com').diasRecompra !== null);
+    const otra = await fetch(`${base}/api/company/stores/${sid}/summary`, { headers: { authorization: 'Bearer x' } });
+    assert.equal(otra.status, 401);
+
     // 7. Desinstalación
     const ub = JSON.stringify({ store_id: 555, event: 'app/uninstalled', id: 1 });
     await fetch(`${base}/webhooks/tiendanube`, { method: 'POST', body: ub, headers: { 'x-linkedstore-hmac-sha256': crypto.createHmac('sha256', 'app-secret').update(ub).digest('hex') } });
     await new Promise((r) => setTimeout(r, 300));
-    const { rows: [st] } = await pool.query('SELECT status, access_token FROM stores');
+    const { rows: [st] } = await pool.query(`SELECT status, access_token FROM stores WHERE platform_store_id = '555'`);
     assert.deepEqual(st, { status: 'uninstalled', access_token: null });
   } finally {
     server.close();

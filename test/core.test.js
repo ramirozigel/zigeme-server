@@ -56,7 +56,7 @@ test('normaliza una orden de Tienda Nube', () => {
   const o = normalizeOrder({ id: 77, number: 101, contact_email: 'X@Y.com', contact_identification: '30.111.222',
     total: '15000.00', shipping_cost_customer: '1500.00', currency: 'ARS', payment_status: 'paid', status: 'open' });
   assert.deepEqual(o, { id: '77', number: 101, email: 'x@y.com', dni: '30111222', total: 15000,
-    shippingCost: 1500, currency: 'ARS', paid: true, cancelled: false });
+    shippingCost: 1500, currency: 'ARS', coupons: [], paid: true, cancelled: false });
 });
 
 test('crea cupón de uso único con los headers que pide Tienda Nube', async () => {

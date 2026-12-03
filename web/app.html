@@ -81,6 +81,12 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px }
 .kpi b { display: block; font-family: var(--f-mono); font-weight: 800; letter-spacing: -0.02em; font-size: 1.6rem; font-variant-numeric: tabular-nums }
 .kpi span { font-size: 0.8rem; color: var(--muted) }
+.kpi .d { display: block; font-size: 0.75rem; margin-top: 2px } .kpi .d.up { color: var(--ok) } .kpi .d.down { color: var(--bad) }
+.kpi.hero { grid-column: 1 / -1; background: var(--sun-soft) } .kpi.hero b { font-family: inherit; font-size: 1.4rem }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible }
+.chart .bar { fill: var(--accent) } .chart .hit:hover + .bar, .chart .bar:hover { opacity: .75 }
+.chart .ax { fill: var(--muted); font-size: 10px } .chart .gl { stroke: var(--line); stroke-width: 1 }
+.chart .tip { min-height: 1.2em; font-size: 0.8rem; color: var(--muted) }
 .eyebrow { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted) }
 .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 0.75rem; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: var(--sunk); color: var(--muted); white-space: nowrap }
 .chip.tn { background: var(--sun-soft); color: var(--ink) }
@@ -285,6 +291,32 @@ const API = '/api';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ars = n => '$ ' + Math.round(Number(n) || 0).toLocaleString('es-AR');
 const nf = n => Math.round(Number(n) || 0).toLocaleString('es-AR');
+function cadaTxt(d) {
+  if (d == null) return null;
+  if (d < 1) return 'el mismo día';
+  const r = (n, u1, un) => { const k = Math.max(1, Math.round(n)); return k === 1 ? u1 : `cada ${k} ${un}` };
+  if (d < 13.5) return r(d, 'todos los días', 'días');
+  if (d < 60) return r(d / 7, 'cada semana', 'semanas');
+  if (d < 365) return r(d / 30.4, 'cada mes', 'meses');
+  return r(d / 365, 'cada año', 'años');
+}
+function delta(a, b) {
+  if (!b) return a ? '<span class="d up">Nuevo este mes</span>' : '<span class="d muted">Sin movimiento</span>';
+  const p = Math.round((a - b) / b * 100);
+  return `<span class="d ${p > 0 ? 'up' : p < 0 ? 'down' : 'muted'}">${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs. mes anterior</span>`;
+}
+function barChart(id, rows, key, fmt) {
+  const W = 320, H = 120, top = 14, bot = 18, n = rows.length, gap = 4, bw = (W - gap * (n - 1)) / n;
+  const max = Math.max(1, ...rows.map(r => r[key])), y = v => top + (H - top - bot) * (1 - v / max);
+  const wk = d => new Date(d + 'T12:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' });
+  const bars = rows.map((r, i) => { const x = i * (bw + gap), v = r[key], yy = y(v), h = H - bot - yy, t = `Semana del ${wk(r.semana)}: ${fmt(v)}`;
+    return `<g><rect class="hit" x="${x - gap / 2}" y="0" width="${bw + gap}" height="${H}" fill="transparent" data-tip="${esc(t)}"><title>${esc(t)}</title></rect>${v > 0 ? `<path class="bar" pointer-events="none" d="M${x},${H - bot} V${yy + Math.min(4, h)} q0,-${Math.min(4, h)} ${Math.min(4, h)},-${Math.min(4, h)} H${x + bw - Math.min(4, h)} q${Math.min(4, h)},0 ${Math.min(4, h)},${Math.min(4, h)} V${H - bot} Z"/>` : ''}</g>`; }).join('');
+  return `<div class="chart" id="${id}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de barras por semana, máximo ${esc(fmt(max))}">
+    <line class="gl" x1="0" x2="${W}" y1="${top}" y2="${top}" stroke-dasharray="2 3"/><text class="ax" x="0" y="${top - 4}">${esc(fmt(max))}</text>
+    <line class="gl" x1="0" x2="${W}" y1="${H - bot}" y2="${H - bot}"/>${bars}
+    <text class="ax" x="0" y="${H - 4}">${esc(wk(rows[0].semana))}</text><text class="ax" x="${W}" y="${H - 4}" text-anchor="end">Esta semana</text></svg>
+    <div class="tip" aria-live="polite">Tocá una barra para ver la semana.</div></div>`;
+}
 const fdate = d => d ? new Date(String(d).length === 10 ? d + 'T12:00' : d).toLocaleDateString('es-AR') : '–';
 const fdni = d => String(d || '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const COLORS = ['#b4532a', '#1f4e8c', '#2f7d4a', '#a3367a', '#6d5bd0', '#c2412a'];
@@ -296,22 +328,47 @@ const IC = {
   card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>',
   store: '<path d="M4 9l1.5-5h13L20 9M4 9h16v11H4zM4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M10 20v-5h4v5"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  gift: '<rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8c-1-3-5-4-5-1.5S10 8 12 8zm0 0c1-3 5-4 5-1.5S14 8 12 8z"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2 .7 3.2 2.3 3.7 5"/>',
 };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
 
 /* ---------- Estado ---------- */
 let token = null; try { token = localStorage.getItem('zg_token') } catch (e) {}
-let ui = { authTab: 'login', screen: null, tab: 'inicio', brandId: null, err: '', testCode: null, busy: false };
+let ctoken = null; try { ctoken = localStorage.getItem('zg_ctoken') } catch (e) {}
+let C = null;   // empresa: { empresa, tiendas }
+let SD = {};    // datos de la tienda elegida: { summary, customers, rewards }
+let ui = { role: 'cliente', storeId: null, sview: 'resumen', authTab: 'login', screen: null, tab: 'inicio', brandId: null, err: '', testCode: null, busy: false };
 let D = null; // datos de la persona: { me, saldos, stores, rewards, coupons, activity }
 
 async function api(path, opts = {}) {
-  const r = await fetch(API + path, { ...opts, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) } });
+  const company = path.startsWith('/company');
+  const t = company ? ctoken : token;
+  const r = await fetch(API + path, { credentials: 'same-origin', ...opts, headers: { 'content-type': 'application/json', ...(t ? { authorization: 'Bearer ' + t } : {}) } });
   const d = await r.json().catch(() => ({}));
-  if (r.status === 401 && token) { logout(); throw new Error('Tu sesión venció. Entrá de nuevo.') }
+  if (r.status === 401 && t) { company ? clogout() : logout(); throw new Error('Tu sesión venció. Entrá de nuevo.') }
   if (!r.ok) throw new Error(d.error || 'Algo salió mal. Probá de nuevo.');
   return d;
 }
 function setToken(t) { token = t; try { t ? localStorage.setItem('zg_token', t) : localStorage.removeItem('zg_token') } catch (e) {} }
+function setCToken(t) { ctoken = t; try { t ? localStorage.setItem('zg_ctoken', t) : localStorage.removeItem('zg_ctoken') } catch (e) {} }
+function clogout() { setCToken(null); C = null; SD = {}; ui = { ...ui, role: 'comercio', authTab: 'login', storeId: null, sview: 'resumen', err: '' }; render() }
+async function loadCompany() {
+  C = await api('/company/me');
+  C.tiendas = C.tiendas.map(t => ({ ...t, id: Number(t.id) }));
+  if (!C.tiendas.some(t => t.id === ui.storeId)) ui.storeId = C.tiendas[0]?.id || null;
+  await loadStoreData();
+}
+async function loadStoreData() {
+  SD = {};
+  if (!ui.storeId) return;
+  const id = ui.storeId;
+  const [a, b, c] = await Promise.all([api(`/company/stores/${id}/summary`), api(`/company/stores/${id}/customers`), api(`/company/stores/${id}/rewards`)]);
+  SD = { summary: a, customers: b.clientes, rewards: c.premios };
+}
+const curStore = () => C?.tiendas.find(t => t.id === ui.storeId);
 function logout() { setToken(null); D = null; ui = { ...ui, screen: null, tab: 'inicio', brandId: null, err: '' }; render() }
 
 async function loadAll() {
@@ -337,7 +394,8 @@ function toast(msg) { const l = document.getElementById('layer'); if (!l) return
 function modal(html) { document.getElementById('layer').innerHTML = `<div class="ov" data-act="closeModal"><div class="modal" role="dialog" aria-modal="true" data-stop>${html}</div></div>` }
 function closeModal() { document.getElementById('layer').innerHTML = '' }
 function appbar(title, back) { return `<header class="appbar">${back ? `<button class="iconbtn" data-act="${back}" aria-label="Volver">‹</button>` : ''}<h2>${title}</h2></header>` }
-function av(s) { return `<span class="mono-av" style="background:${colorOf(s)}">${esc((s.name || '?')[0])}</span>` }
+function av(s, size) { const st = size ? `width:${size}px;height:${size}px;font-size:${size / 2.4}px` : '';
+  return s.logo ? `<span class="mono-av img" style="${st}"><img src="${esc(s.logo)}" alt="${esc(s.name)}"></span>` : `<span class="mono-av" style="background:${colorOf(s)};${st}">${esc((s.name || '?')[0])}</span>` }
 function siteBtn(s) {
   if (!s.url) return '';
   return `<a class="btn sm" href="${esc(s.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:var(--ink);display:inline-flex;gap:6px;align-items:center">Ir a ${esc(host(s.url))} <svg viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>`;
@@ -362,7 +420,7 @@ function walletCard(key) {
     const rw = D.rewards.filter(r => r.store_id === key);
     const avail = rw.filter(r => r.cost_points <= pts).sort((a, z) => z.cost_points - a.cost_points)[0];
     const next = rw.filter(r => r.cost_points > pts).sort((a, z) => a.cost_points - z.cost_points)[0];
-    d = { bg: colorOf(s), fg: '#fff', logo: `<span class="mono-av" style="background:rgb(255 255 255 / .2);width:36px;height:36px;border-radius:11px">${esc(s.name[0])}</span>`, name: esc(s.name), lbl: 'Tarjeta de la marca', big: nf(pts), unit: 'pts',
+    d = { bg: colorOf(s), fg: '#fff', logo: s.logo ? `<span class="wlogo" style="flex:0 1 auto"><img src="${esc(s.logo)}" alt="${esc(s.name)}"></span>` : `<span class="mono-av" style="background:rgb(255 255 255 / .2);width:36px;height:36px;border-radius:11px">${esc(s.name[0])}</span>`, name: s.logo ? '' : esc(s.name), lbl: 'Tarjeta de la marca', big: nf(pts), unit: 'pts',
       ben: avail ? `<span class="wlbl" style="display:block">Descuento disponible</span>${esc(avail.title)}` : next ? `<span class="wlbl" style="display:block">Próximo descuento</span>${esc(next.title)} · faltan ${nf(next.cost_points - pts)} pts` : 'Sumá puntos con cada compra' };
   }
   return `<div class="wcard" style="background:${d.bg};color:${d.fg}">
@@ -390,6 +448,9 @@ function themePicker() {
 function applyTheme(t) { const el = document.documentElement; t === 'auto' ? el.removeAttribute('data-theme') : el.setAttribute('data-theme', t) }
 
 /* ---------- Pantallas ---------- */
+function roleTabs() {
+  return `<div class="tabs" role="tablist"><button class="${ui.role === 'cliente' ? 'on' : ''}" data-act="role" data-v="cliente">Soy cliente</button><button class="${ui.role === 'comercio' ? 'on' : ''}" data-act="role" data-v="comercio">Soy comercio</button></div>`;
+}
 function viewAuth() {
   const err = ui.err ? `<p class="err">${esc(ui.err)}</p>` : '';
   let box;
@@ -406,7 +467,17 @@ function viewAuth() {
       ${err}
       <div class="row"><button type="button" class="btn ghost" data-act="authTab" data-v="login">Ya tengo cuenta</button><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Crear cuenta</button></div>
     </form>`;
+  else if (ui.role === 'comercio') box = `
+    ${roleTabs()}
+    <form class="stack" data-form="clogin">
+      <label class="f">Email de la empresa<input name="email" type="email" required autocomplete="username"></label>
+      <label class="f">Clave<input name="password" type="password" required autocomplete="current-password"></label>
+      ${err}
+      <button class="btn pri" ${ui.busy ? 'disabled' : ''}>Entrar al panel</button>
+    </form>
+    <p class="small muted">¿Primera vez? Instalá ZIGEME desde la tienda de aplicaciones de Tienda Nube y entrá desde <b>Mis aplicaciones</b> en el admin de tu tienda. Ahí podés crear tu email y clave para entrar directo.</p>`;
   else box = `
+    ${roleTabs()}
     <form class="stack" data-form="login">
       <label class="f">DNI o email<input name="id" required autocomplete="username"></label>
       <label class="f">Clave<input name="password" type="password" required autocomplete="current-password"></label>
@@ -516,6 +587,163 @@ function viewAccount() {
     <button class="btn danger" data-act="logout">Salir</button>
   </main>`;
 }
+
+/* ---------- Panel de empresa ---------- */
+const TYPE_LBL = { percentage: '% de descuento', absolute: '$ de descuento', shipping: 'Envío gratis' };
+const TYPE_ICO = { percentage: '%', absolute: '$', shipping: 'ENV' };
+const rewardValue = w => w.coupon_type === 'percentage' ? `${nf(w.coupon_value)}% off` : w.coupon_type === 'absolute' ? `${ars(w.coupon_value)} off` : 'Envío gratis';
+function sHead(title, sub) { return `<div class="head"><div class="stack" style="gap:4px"><h1>${title}</h1>${sub ? `<p class="muted small">${sub}</p>` : ''}</div></div>` }
+function sellerTop() {
+  const st = curStore();
+  return `<header class="appbar" style="flex-wrap:wrap"><span class="logo-dot">Z</span>${C.tiendas.length ? `<select data-change="store" aria-label="Tienda" style="flex:1;font-weight:700">${C.tiendas.map(t => `<option value="${t.id}" ${t.id === ui.storeId ? 'selected' : ''}>${esc(t.name || 'Tienda')} · Tienda Nube${t.status !== 'active' ? ' (desinstalada)' : ''}</option>`).join('')}</select>` : '<h2>Tu empresa</h2>'}<button class="avatar" data-act="sview" data-v="tienda" aria-label="Tu tienda y cuenta">${st ? esc((st.name || 'T')[0]) : 'E'}</button></header>`;
+}
+function sResumen(st) {
+  const k = SD.summary.indicadores, d = SD.summary.dashboard, a = d.actual, b = d.anterior, rc = d.recompra;
+  const cada = cadaTxt(rc.diasRecompra);
+  const top = [...SD.customers].sort((x, y) => y.acumulados - x.acumulados).slice(0, 3);
+  return `${sHead('Resumen', `Cómo viene el programa de puntos de ${esc(st.name)}. Números de los últimos 30 días.`)}
+  <div class="kpis">
+    <div class="kpi hero"><span>Tus clientes vuelven a comprar</span><b>${cada ? esc(cada) : 'Todavía sin datos'}</b><span>${cada ? `En promedio. ${nf(rc.volvieron)} de ${nf(rc.total)} clientes ya compraron más de una vez.` : 'Aparece cuando un cliente compra por segunda vez.'}</span></div>
+    <div class="kpi"><span>Ventas con ZIGEME</span><b>${ars(a.ventas)}</b>${delta(a.ventas, b.ventas)}</div>
+    <div class="kpi"><span>Compras</span><b>${nf(a.compras)}</b>${delta(a.compras, b.compras)}</div>
+    <div class="kpi"><span>Socios activos</span><b>${nf(a.activos)}</b>${delta(a.activos, b.activos)}</div>
+    <div class="kpi"><span>Socios nuevos</span><b>${nf(a.nuevos)}</b>${delta(a.nuevos, b.nuevos)}</div>
+    <div class="kpi"><span>Puntos otorgados</span><b>${nf(a.otorgados)}</b>${delta(a.otorgados, b.otorgados)}</div>
+    <div class="kpi"><span>Puntos canjeados</span><b>${nf(a.canjeados)}</b>${delta(a.canjeados, b.canjeados)}</div>
+    <div class="kpi"><span>Cupones usados</span><b>${nf(a.cuponesUsados)}</b><span class="d muted">${nf(d.cupones.usados)} de ${nf(d.cupones.emitidos)} desde el inicio</span></div>
+    <div class="kpi"><span>Puntos sin canjear</span><b>${nf(k.puntosCirculacion)}</b><span class="d muted">${nf(k.clientes)} clientes en total</span></div>
+  </div>
+  <div class="card"><h3>Ventas con ZIGEME por semana</h3>${barChart('ch-ventas', d.semanas, 'ventas', ars)}</div>
+  <div class="card"><h3>Puntos otorgados por semana</h3>${barChart('ch-pts', d.semanas, 'otorgados', v => nf(v) + ' pts')}</div>
+  ${top.length ? `<div class="card"><div class="head"><h3>Clientes más fieles</h3><button class="btn sm ghost" data-act="sview" data-v="clientes">Ver todos</button></div><div class="list">${top.map((c, i) => `<div class="li" style="padding:10px 12px"><span class="mono-av" style="background:var(--sunk);color:var(--ink)">${['🥇', '🥈', '🥉'][i]}</span><div><b>${esc(c.name || c.email || '–')}</b><span class="s">${c.compras} ${c.compras === 1 ? 'compra' : 'compras'}${cadaTxt(c.diasRecompra) ? ' · compra ' + cadaTxt(c.diasRecompra) : ''}</span></div><strong>${nf(c.acumulados)} pts</strong></div>`).join('')}</div></div>` : ''}
+  <div class="card">
+    <div class="head"><h3>Últimas ventas</h3>${st.status === 'active' ? '<span class="chip ok">● Conectada a Tienda Nube</span>' : '<span class="chip warn">Desinstalada</span>'}</div>
+    <p class="small muted">Las ventas online entran solas y suman puntos de ${esc(st.name)} y puntos ZIGEME. Las cargas manuales suman solo puntos de la tienda.</p>
+    <div class="list">${SD.summary.ventas.map(v => `<div class="item" style="grid-template-columns:auto minmax(0,1fr)">
+      <span class="ico" style="${v.origin === 'manual' ? '' : 'background:var(--sun);color:#22264b'}">${v.origin === 'manual' ? 'MAN' : 'TN'}</span>
+      <div style="display:grid;gap:2px;min-width:0">
+        <div style="display:flex;justify-content:space-between;gap:8px"><b style="overflow:hidden;text-overflow:ellipsis">${esc(v.cliente || '–')}</b><b>${ars(v.amount)}</b></div>
+        <span class="small muted">${v.origin === 'manual' ? 'Carga manual' : 'Tienda Nube'} · ${fdate(v.date)} · ${v.status === 'reversed' ? 'Anulada' : v.registrado ? 'Acreditada' : 'Pendiente de registro'}</span>
+        <span class="small"><span class="plus">+${nf(v.puntosTienda)} tienda</span> · ${v.origin === 'manual' ? '<span class="muted">sin puntos ZIGEME</span>' : `<span class="plus">+${nf(v.puntosZigeme)} ZIGEME</span>`}</span>
+      </div></div>`).join('') || '<p class="small muted" style="padding:14px">Todavía no entraron ventas.</p>'}</div>
+  </div>
+  ${C.tiendas.length > 1 ? `<div class="card"><h3>Todas tus tiendas</h3><div class="list">${C.tiendas.map(t => `<button class="li" data-act="pickStore" data-v="${t.id}" style="padding:10px 12px">${av(t)}<div><b>${esc(t.name || 'Tienda')}</b><span class="s">${esc(host(t.url))}</span></div><strong>${t.id === ui.storeId ? '✓' : ''}</strong></button>`).join('')}</div></div>` : ''}`;
+}
+function sPuntos(st) {
+  return `${sHead('Puntos', 'Cuántos puntos da cada compra.')}
+  <div class="card">
+    <h3>Regla de la red</h3>
+    <p class="note">1 punto cada <b>${ars(1000)}</b> gastados, sin contar el envío. Es la misma tasa en todas las marcas de ZIGEME.</p>
+    <p class="small muted">Las compras online suman puntos de tu tienda y puntos ZIGEME. Las que cargás a mano suman solo puntos de tu tienda.</p>
+  </div>
+  <form class="card" data-form="sale">
+    <h3>Cargar una venta a mano</h3>
+    <p class="small muted">Por ejemplo, una compra en el local. Si el cliente todavía no tiene cuenta, los puntos quedan pendientes hasta que se registre.</p>
+    <div class="row">
+      <label class="f">Email del cliente<input name="email" type="email"></label>
+      <label class="f">o DNI<input name="dni" inputmode="numeric"></label>
+      <label class="f">Monto ($)<input name="amount" type="number" min="1" required></label>
+    </div>
+    <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Sumar puntos</button></div>
+  </form>
+  <form class="card" data-form="welcome">
+    <h3>Cupón de bienvenida</h3>
+    <p class="small muted">Lo ven los socios de ZIGEME que todavía no te compraron, en Tiendas adheridas. Cada uno lo pide una vez y se crea en tu tienda para su primera compra.</p>
+    <div class="row"><label class="f">Descuento (%) <span class="h">Vacío o 0 = sin cupón</span><input name="pct" type="number" min="0" max="90" value="${st.welcomePct ?? ''}"></label></div>
+    <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar cupón</button></div>
+  </form>`;
+}
+function sCanjes(st) {
+  return `${sHead('Canjes', 'Lo que tus clientes pueden pedir a cambio de puntos. Cada canje crea un cupón de uso único en tu tienda.')}
+  <div class="list">${SD.rewards.map(w => `<div class="item">
+      <span class="ico">${TYPE_ICO[w.coupon_type]}</span>
+      <div><b>${esc(w.title)}</b><div class="small muted">${rewardValue(w)} · <span class="pts">${nf(w.cost_points)} pts</span> · ${w.canjes} canje${w.canjes === 1 ? '' : 's'}${w.active ? '' : ' · <span class="chip warn">Pausado</span>'}</div></div>
+      <div class="acts"><button class="btn sm" data-act="toggleReward" data-v="${w.id}">${w.active ? 'Pausar' : 'Activar'}</button></div>
+    </div>`).join('') || '<p class="muted small" style="padding:14px">Todavía no cargaste premios.</p>'}</div>
+  <form class="card" data-form="reward">
+    <h3>Nuevo premio</h3>
+    <div class="row">
+      <label class="f">Nombre<input name="title" required placeholder="Ej: 10% off en tu próxima compra"></label>
+      <label class="f">Costo en puntos<input name="cost" type="number" min="1" required value="100"></label>
+      <label class="f">Tipo<select name="type"><option value="percentage">% de descuento</option><option value="absolute">$ de descuento</option><option value="shipping">Envío gratis</option></select></label>
+      <label class="f">Valor <span class="h">% o $ · vacío si es envío</span><input name="value" type="number" min="0" step="0.01"></label>
+      <label class="f">Vence a los (días)<input name="validDays" type="number" min="1" max="365" value="30"></label>
+    </div>
+    <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Agregar premio</button></div>
+  </form>
+  <div class="card">
+    <div class="head"><h3>Cupones generados</h3><span class="chip ok">● Creados en Tienda Nube</span></div>
+    ${SD.summary.cupones.length ? `<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Cliente</th><th>Beneficio</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>${SD.summary.cupones.map(k => `<tr><td><span class="code">${esc(k.code)}</span></td><td>${esc(k.cliente)}</td><td>${esc(k.title)}</td><td class="mono">${fdate(k.date)}</td><td>${k.usedAt ? `<span class="chip ok">Usado ${fdate(k.usedAt)}</span>` : '<span class="chip">Sin usar</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">Todavía no hubo canjes.</p>'}
+  </div>
+  <div class="card"><h3>Sorteos</h3><p class="small muted">Muy pronto vas a poder armar sorteos para tus clientes con puntos.</p></div>`;
+}
+function sClientes() {
+  const by = ui.csort || 'acumulados';
+  const rows = [...SD.customers].sort((a, b) => (b[by] || 0) - (a[by] || 0));
+  const top = rows.slice(0, 5);
+  const medal = ['🥇', '🥈', '🥉', '4°', '5°'];
+  const sorts = [['acumulados', 'Puntos'], ['compras', 'Compras'], ['gastado', 'Gastado']];
+  const val = c => by === 'compras' ? `${c.compras} ${c.compras === 1 ? 'compra' : 'compras'}` : by === 'gastado' ? ars(c.gastado) : `${nf(c.acumulados)} pts`;
+  return `${sHead('Clientes', 'Aparecen solos con su primera compra. Los que todavía no tienen cuenta en ZIGEME quedan con puntos pendientes hasta que se registran.')}
+  <div class="tabs" role="radiogroup" aria-label="Ordenar por">${sorts.map(([k, l]) => `<button role="radio" aria-checked="${by === k}" class="${by === k ? 'on' : ''}" data-act="csort" data-v="${k}">${l}</button>`).join('')}</div>
+  ${top.length ? `<div class="card"><h3>Clientes más fieles</h3><div class="list">${top.map((c, i) => `<div class="li" style="padding:10px 12px"><span class="mono-av" style="background:var(--sunk);color:var(--ink)">${medal[i]}</span><div><b>${esc(c.name || c.email || '–')}</b><span class="s">${c.compras} ${c.compras === 1 ? 'compra' : 'compras'}${cadaTxt(c.diasRecompra) ? ' · compra ' + cadaTxt(c.diasRecompra) : ''} · última ${fdate(c.ultima)}</span></div><strong>${val(c)}</strong></div>`).join('')}</div></div>` : ''}
+  <div class="tbl-wrap"><table><thead><tr><th>Cliente</th><th>Cuenta ZIGEME</th><th class="num">Saldo</th><th class="num">Compras</th><th class="num">Gastado</th><th>Recompra</th><th>Última</th></tr></thead><tbody>
+  ${rows.map(c => `<tr><td>${esc(c.name || c.email || '–')}<br><span class="small muted">${esc(c.email || '')}${c.dni ? ' · DNI ' + fdni(c.dni) : ''}</span></td><td>${c.registrado ? '<span class="chip ok">Sí</span>' : '<span class="chip warn">Pendiente</span>'}</td><td class="num">${nf(c.saldo)}</td><td class="num">${c.compras}</td><td class="num">${ars(c.gastado)}</td><td>${esc(cadaTxt(c.diasRecompra) || '–')}</td><td class="mono">${fdate(c.ultima)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Todavía no hay clientes.</td></tr>'}
+  </tbody></table></div>`;
+}
+function sTienda(st) {
+  const e = C.empresa;
+  return `${sHead('Tu tienda', 'Cómo te ven tus clientes y cómo entrás al panel.')}
+  ${st ? `<div class="card">
+    <h3>Logo y color de tu marca</h3>
+    <p class="small muted">Tus clientes lo ven en tu tarjeta, en su inicio y en Tiendas adheridas. PNG, JPG o WebP de hasta 200 KB, mejor cuadrado y con fondo blanco o transparente.</p>
+    <div class="row" style="align-items:center">
+      <div class="logo-prev" style="flex:0 0 auto">${st.logo ? `<img src="${esc(st.logo)}" alt="Logo de ${esc(st.name)}">` : `<span class="mono-av" style="background:${colorOf(st)};width:64px;height:64px;font-size:1.6rem">${esc((st.name || 'T')[0])}</span>`}</div>
+      <div class="stack" style="gap:8px;flex:1 1 150px">
+        <label class="btn sm pri" style="justify-self:start;cursor:pointer">${st.logo ? 'Cambiar logo' : 'Subir logo'}<input type="file" accept="image/png,image/jpeg,image/webp" data-change="logo" hidden></label>
+        ${st.logo ? '<button class="btn sm ghost danger" style="justify-self:start" data-act="removeLogo">Quitar logo</button>' : ''}
+        <label class="f">Color de la tarjeta<input type="color" value="${colorOf(st)}" data-change="color" style="height:42px;padding:4px"></label>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="head"><h3>${esc(st.name)}</h3>${st.status === 'active' ? '<span class="chip ok">Conectada</span>' : '<span class="chip warn">Desinstalada</span>'}</div>
+    <div class="tbl-wrap"><table><tbody>
+      <tr><th>Plataforma</th><td>Tienda Nube</td></tr><tr><th>Sitio</th><td>${esc(host(st.url) || '–')}</td></tr>
+      <tr><th>Conectada desde</th><td class="mono">${fdate(st.installedAt)}</td></tr>
+      <tr><th>Permisos</th><td>Órdenes y clientes (lectura), cupones (escritura)</td></tr>
+    </tbody></table></div>
+  </div>` : ''}
+  <div class="card">
+    <h3>${esc(e.name || 'Tu empresa')}</h3>
+    <p class="small muted">Tu cuenta de empresa administra ${C.tiendas.length} tienda${C.tiendas.length === 1 ? '' : 's'}. Para sumar otra, iniciá sesión en el admin de esa tienda de Tienda Nube y tocá el botón.</p>
+    <button class="btn sm pri" style="justify-self:start" data-act="addStore">+ Vincular otra tienda</button>
+  </div>
+  <form class="card" data-form="credentials">
+    <h3>${e.hasPassword ? 'Tu acceso' : 'Creá tu acceso'}</h3>
+    <p class="small muted">${e.hasPassword ? `Entrás con <b>${esc(e.loginEmail)}</b>. Podés cambiar el email o la clave.` : 'Con un email y una clave entrás directo a este panel, sin pasar por Tienda Nube.'}</p>
+    <div class="row">
+      <label class="f">Nombre de la empresa<input name="name" value="${esc(e.name || '')}"></label>
+      <label class="f">Email<input name="email" type="email" required value="${esc(e.loginEmail || e.email || '')}" autocomplete="username"></label>
+      <label class="f">Clave <span class="h">Mínimo 8 caracteres</span><input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+    </div>
+    <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar acceso</button></div>
+  </form>
+  ${themePicker()}
+  <button class="btn danger" data-act="clogout">Salir</button>`;
+}
+function sellerTabbar() {
+  return `<nav class="tabbar" aria-label="Secciones">${[['resumen', 'Inicio', 'chart'], ['puntos', 'Puntos', 'star'], ['canjes', 'Canjes', 'gift'], ['clientes', 'Clientes', 'users'], ['tienda', 'Tienda', 'store']].map(([k, l, i]) => `<button class="${ui.sview === k ? 'on' : ''}" data-act="sview" data-v="${k}"><span class="pip"></span>${svg(i)}${l}</button>`).join('')}</nav>`;
+}
+function viewSeller() {
+  const st = curStore();
+  let body;
+  if (!st) body = sTienda(null);
+  else if (!SD.summary) body = '<p class="loading">Cargando…</p>';
+  else body = ({ resumen: sResumen, puntos: sPuntos, canjes: sCanjes, clientes: sClientes, tienda: sTienda }[ui.sview] || sResumen)(st);
+  return `${sellerTop()}<div class="shell wrap"><main class="main">${body}</main></div>`;
+}
+
 function tabbar() {
   const t = ui.brandId ? 'inicio' : ui.tab;
   return `<nav class="tabbar" aria-label="Secciones">${[['inicio', 'Inicio', 'home'], ['tarjetas', 'Tarjetas', 'card'], ['tiendas', 'Tiendas', 'store'], ['cuenta', 'Cuenta', 'user']].map(([k, l, i]) => `<button class="${t === k ? 'on' : ''}" data-act="tab" data-v="${k}"><span class="pip"></span>${svg(i)}${l}</button>`).join('')}</nav>`;
@@ -523,7 +751,8 @@ function tabbar() {
 
 function render() {
   let view, tabs = '', sunny = false;
-  if (!token || !D) { view = viewAuth(); sunny = ui.authTab !== 'signup' }
+  if (ui.role === 'comercio' && ctoken && C) { view = viewSeller(); tabs = sellerTabbar() }
+  else if (ui.role === 'comercio' || !token || !D) { view = viewAuth(); sunny = ui.authTab !== 'signup' }
   else if (ui.screen === 'verify') view = viewVerify();
   else {
     tabs = tabbar();
@@ -552,12 +781,19 @@ function toTop() { const v = document.getElementById('view'); if (v) v.scrollTop
 /* ---------- Acciones ---------- */
 async function run(fn) {
   ui.busy = true; ui.err = ''; let msg = null;
-  try { await fn() } catch (e) { ui.err = e.message; if (token && D && !ui.screen) msg = e.message }
+  try { await fn() } catch (e) { ui.err = e.message; if ((ui.role === 'comercio' && C) || (ui.role === 'cliente' && token && D && !ui.screen)) msg = e.message }
   ui.busy = false; render();
   if (msg) toast(esc(msg));
 }
 const acts = {
-  closeModal, logout,
+  closeModal, logout, clogout,
+  role(v) { ui.role = v; ui.authTab = 'login'; ui.err = ''; render() },
+  sview(v) { ui.sview = v; render(); toTop() },
+  csort(v) { ui.csort = v; render() },
+  pickStore(v) { switchStore(Number(v)) },
+  toggleReward(v) { run(async () => { await api(`/company/stores/${ui.storeId}/rewards/${v}/toggle`, { method: 'POST' }); await loadStoreData() }) },
+  removeLogo() { run(async () => { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ logo: null }) }); await loadCompany() }) },
+  addStore() { run(async () => { const d = await api('/company/link', { method: 'POST' }); location.href = d.url }) },
   authTab(v) { ui.authTab = v; ui.err = ''; render() },
   backLogin() { ui.authTab = 'login'; ui.err = ''; render() },
   tab(v) { ui.tab = v; ui.brandId = null; render(); toTop() },
@@ -580,7 +816,32 @@ const acts = {
         <div class="row"><button class="btn" data-act="copy" data-v="${esc(d.couponCode)}">Copiar</button>${d.storeUrl ? `<a class="btn pri" href="${esc(d.storeUrl)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Ir a la tienda</a>` : ''}<button class="btn ghost" data-act="closeModal">Listo</button></div>`);
   },
 };
+function switchStore(id) { ui.storeId = id; SD = {}; render(); run(loadStoreData) }
+function fileToDataUrl(file) { return new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(file) }) }
+document.addEventListener('change', async e => {
+  const k = e.target.dataset?.change; if (!k) return;
+  if (k === 'store') switchStore(Number(e.target.value));
+  if (k === 'color') run(async () => { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ color: e.target.value }) }); await loadCompany(); toastLater('Color guardado') });
+  if (k === 'logo') {
+    const f = e.target.files[0]; if (!f) return;
+    if (f.size > 200 * 1024) { toast('El logo tiene que pesar menos de 200 KB'); return }
+    const logo = await fileToDataUrl(f);
+    run(async () => { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ logo }) }); await loadCompany(); toastLater('Logo guardado') });
+  }
+});
+const toastLater = m => setTimeout(() => toast(m), 0);
 const forms = {
+  async clogin(f) { const d = await api('/company/sessions', { method: 'POST', body: JSON.stringify({ email: f.email.value, password: f.password.value }) }); setCToken(d.token); await loadCompany() },
+  async sale(f) {
+    const d = await api(`/company/stores/${ui.storeId}/sales`, { method: 'POST', body: JSON.stringify({ email: f.email.value, dni: f.dni.value, amount: f.amount.value }) });
+    await loadStoreData(); toastLater(d.pendiente ? 'Venta cargada. Los puntos quedan pendientes hasta que el cliente se registre.' : 'Venta cargada y puntos acreditados');
+  },
+  async welcome(f) { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ welcomePct: f.pct.value }) }); await loadCompany(); toastLater('Cupón de bienvenida guardado') },
+  async reward(f) {
+    await api(`/company/stores/${ui.storeId}/rewards`, { method: 'POST', body: JSON.stringify({ title: f.title.value, cost: f.cost.value, type: f.type.value, value: f.value.value, validDays: f.validDays.value }) });
+    await loadStoreData(); toastLater('Premio agregado');
+  },
+  async credentials(f) { await api('/company/credentials', { method: 'POST', body: JSON.stringify({ name: f.name.value, email: f.email.value, password: f.password.value }) }); await loadCompany(); toastLater('Acceso guardado. Ya podés entrar con tu email y clave.') },
   async login(f) { const d = await api('/sessions', { method: 'POST', body: JSON.stringify({ id: f.id.value, password: f.password.value }) }); setToken(d.token); await loadAll() },
   async signup(f) {
     const body = { dni: f.dni.value, name: f.name.value, birthDate: f.birthDate.value, email: f.email.value, password: f.password.value, acceptsPrivacy: f.acceptsPrivacy.checked };
@@ -592,7 +853,10 @@ const forms = {
     setTimeout(() => toast(d.comprasRecuperadas ? `¡Listo! Sumamos ${d.comprasRecuperadas} compra${d.comprasRecuperadas > 1 ? 's' : ''} que tenías pendientes` : '¡Listo! Tu email quedó verificado'), 0);
   },
 };
+function chartTip(e) { const h = e.target.closest?.('.chart [data-tip]'); if (!h) return; const t = h.closest('.chart').querySelector('.tip'); if (t) t.textContent = h.dataset.tip }
+document.addEventListener('pointerover', chartTip);
 document.addEventListener('click', e => {
+  chartTip(e);
   if (e.target.closest('[data-stop]') && !e.target.closest('[data-act]')) return;
   const el = e.target.closest('[data-act]'); if (!el) return;
   if (el.classList.contains('ov') && e.target !== el) return;
@@ -605,6 +869,14 @@ document.addEventListener('submit', e => {
 
 (async () => {
   try { const t = localStorage.getItem('zigeme-theme'); if (t) applyTheme(t) } catch (e) {}
+  const m = location.hash.match(/^#comercio(?:-(\d+))?$/);
+  if (m) {
+    // Entrada desde "Mis aplicaciones" de Tienda Nube: la instalación dejó una sesión del comercio.
+    ui.role = 'comercio'; if (m[1]) ui.storeId = Number(m[1]);
+    try { const d = await api('/company/from-panel', { method: 'POST' }); setCToken(d.token) } catch (e) {}
+    history.replaceState(null, '', location.pathname);
+  } else if (ctoken && !token) ui.role = 'comercio';
+  if (ctoken) { try { await loadCompany() } catch (e) { setCToken(null); C = null } }
   if (token) { try { await loadAll() } catch (e) { setToken(null); D = null } }
   render();
 })();
