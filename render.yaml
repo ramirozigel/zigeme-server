@@ -4,6 +4,7 @@ services:
   - type: web
     name: zigeme-server
     runtime: node
+    plan: free        # gratis para la etapa de prueba (se duerme tras 15 min sin uso)
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /health
@@ -26,3 +27,4 @@ services:
 databases:
   - name: zigeme-db
     databaseName: zigeme
+    plan: free        # gratis: 1 GB, vence a los 30 días. Pasar a un plan pago antes de abrir a comercios reales.
