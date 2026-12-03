@@ -473,7 +473,33 @@ function roleTabs() {
 function viewAuth() {
   const err = ui.err ? `<p class="err">${esc(ui.err)}</p>` : '';
   let box;
-  if (ui.authTab === 'signup') box = `
+  if (ui.authTab === 'forgot' && ui.forgotSent) box = `
+    <h2>Revisá tu email</h2>
+    <p class="muted small">Si hay una cuenta con ese dato, te mandamos un email con un link para elegir una clave nueva. El link vence en 1 hora y sirve una sola vez. Si no lo ves, buscalo en la carpeta de spam o correo no deseado.</p>
+    ${ui.testLink ? `<p class="note small"><b>Modo prueba:</b> todavía no enviamos emails. <a class="lnk" href="${esc(ui.testLink)}">Abrí este link</a> para elegir la clave.</p>` : ''}
+    <button class="btn pri" data-act="backLogin">Volver a entrar</button>`;
+  else if (ui.authTab === 'forgot') box = `
+    ${roleTabs()}
+    <h2>¿Olvidaste tu clave?</h2>
+    <p class="muted small">${ui.role === 'comercio' ? 'Poné el email con el que entrás al panel' : 'Poné tu DNI o tu email'} y te mandamos un link para elegir una clave nueva.</p>
+    <form class="stack" data-form="forgot">
+      ${ui.role === 'comercio'
+        ? '<label class="f">Email de la empresa<input name="id" type="email" required autocomplete="username"></label>'
+        : '<label class="f">DNI o email<input name="id" required autocomplete="username"></label>'}
+      ${err}
+      <button class="btn pri" ${ui.busy ? 'disabled' : ''}>Mandarme el link</button>
+    </form>`;
+  else if (ui.authTab === 'reset') box = `
+    <h2>Elegí tu clave nueva</h2>
+    <p class="muted small">Cuando la guardes, entrás directo con la clave nueva.</p>
+    <form class="stack" data-form="reset">
+      <label class="f">Clave nueva <span class="h">Mínimo 8 caracteres</span><input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+      <label class="f">Repetí la clave<input name="password2" type="password" minlength="8" required autocomplete="new-password"></label>
+      ${err}
+      <button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar y entrar</button>
+      ${ui.err ? '<button type="button" class="btn" data-act="forgot">Pedir un link nuevo</button>' : ''}
+    </form>`;
+  else if (ui.authTab === 'signup') box = `
     <h2>Creá tu cuenta</h2>
     <p class="muted small">Con tu DNI y tu email juntamos los puntos que sumás en cada tienda adherida.</p>
     <form class="stack" data-form="signup">
@@ -493,6 +519,7 @@ function viewAuth() {
       <label class="f">Clave<input name="password" type="password" required autocomplete="current-password"></label>
       ${err}
       <button class="btn pri" ${ui.busy ? 'disabled' : ''}>Entrar al panel</button>
+      <button type="button" class="btn ghost sm" data-act="forgot" style="align-self:flex-start;padding-left:0">¿Olvidaste tu clave?</button>
     </form>
     <a class="btn" href="/tiendanube/install" style="text-decoration:none;text-align:center">Entrar con mi Tienda Nube</a>
     <p class="small muted">¿Todavía no tenés email y clave? Tocá <b>Entrar con mi Tienda Nube</b>: te pide entrar a tu admin de Tienda Nube y te trae al panel. Después, en la pestaña <b>Tienda</b>, creás tu email y clave para entrar directo.</p>`;
@@ -503,15 +530,16 @@ function viewAuth() {
       <label class="f">Clave<input name="password" type="password" required autocomplete="current-password"></label>
       ${err}
       <button class="btn pri" ${ui.busy ? 'disabled' : ''}>Ver mis puntos</button>
+      <button type="button" class="btn ghost sm" data-act="forgot" style="align-self:flex-start;padding-left:0">¿Olvidaste tu clave?</button>
     </form>
     <p class="small muted">¿Primera vez? <button class="btn sm" data-act="authTab" data-v="signup">Crear cuenta con DNI</button></p>`;
   return `<main class="auth wrap">
-    ${ui.authTab === 'signup' ? appbar('Crear cuenta', 'backLogin') : `<section class="auth-intro">
+    ${ui.authTab === 'signup' ? appbar('Crear cuenta', 'backLogin') : ui.authTab === 'forgot' ? appbar('Recuperar clave', 'backLogin') : ui.authTab === 'reset' ? appbar('Clave nueva') : `<section class="auth-intro">
       <div class="logo" style="color:#22264b;font-size:3rem;gap:12px;letter-spacing:-0.01em;line-height:1"><span class="logo-dot" style="background:#22264b;color:#ffcf3f;width:52px;height:52px;font-size:1.5rem">Z</span>ZIGEME</div>
       <h1>Una tarjeta, todas tus marcas.</h1>
       <p class="muted" style="font-size:1.05rem">Sumá puntos en cada marca adherida y canjealos por descuentos.</p>
     </section>`}
-    <section class="${ui.authTab === 'signup' ? 'stack' : 'card'}">${box}</section>
+    <section class="${ui.authTab === 'login' ? 'card' : 'stack'}">${box}</section>
   </main>`;
 }
 function viewVerify() {
@@ -801,8 +829,9 @@ function tabbar() {
 
 function render() {
   let view, tabs = '', sunny = false;
-  if (ui.role === 'comercio' && ctoken && C) { view = viewSeller(); tabs = sellerTabbar() }
-  else if (ui.role === 'comercio' || !token || !D) { view = viewAuth(); sunny = ui.authTab !== 'signup' }
+  if (ui.authTab === 'reset') view = viewAuth();
+  else if (ui.role === 'comercio' && ctoken && C) { view = viewSeller(); tabs = sellerTabbar() }
+  else if (ui.role === 'comercio' || !token || !D) { view = viewAuth(); sunny = ui.authTab === 'login' }
   else if (ui.screen === 'verify') view = viewVerify();
   else {
     tabs = tabbar();
@@ -831,13 +860,13 @@ function toTop() { const v = document.getElementById('view'); if (v) v.scrollTop
 /* ---------- Acciones ---------- */
 async function run(fn) {
   ui.busy = true; ui.err = ''; let msg = null;
-  try { await fn() } catch (e) { ui.err = e.message; if ((ui.role === 'comercio' && C) || (ui.role === 'cliente' && token && D && !ui.screen)) msg = e.message }
+  try { await fn() } catch (e) { ui.err = e.message; if (ui.authTab !== 'reset' && ((ui.role === 'comercio' && C) || (ui.role === 'cliente' && token && D && !ui.screen))) msg = e.message }
   ui.busy = false; render();
   if (msg) toast(esc(msg));
 }
 const acts = {
   closeModal, logout, clogout,
-  role(v) { ui.role = v; ui.authTab = 'login'; ui.err = ''; render() },
+  role(v) { ui.role = v; if (ui.authTab !== 'forgot') ui.authTab = 'login'; ui.err = ''; render() },
   sview(v) { ui.sview = v; render(); toTop() },
   csort(v) { ui.csort = v; render() },
   pickStore(v) { switchStore(Number(v)) },
@@ -845,7 +874,8 @@ const acts = {
   removeLogo() { run(async () => { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ logo: null }) }); await loadCompany() }) },
   addStore() { run(async () => { const d = await api('/company/link', { method: 'POST' }); location.href = d.url }) },
   authTab(v) { ui.authTab = v; ui.err = ''; render() },
-  backLogin() { ui.authTab = 'login'; ui.err = ''; render() },
+  backLogin() { ui.authTab = 'login'; ui.err = ''; ui.forgotSent = false; ui.testLink = null; render() },
+  forgot() { ui.authTab = 'forgot'; ui.err = ''; ui.forgotSent = false; ui.testLink = null; render(); toTop() },
   tab(v) { ui.tab = v; ui.brandId = null; render(); toTop() },
   openBrand(v) { ui.brandId = Number(v); render(); toTop() },
   closeBrand() { ui.brandId = null; render(); toTop() },
@@ -903,6 +933,18 @@ const forms = {
     await loadStoreData(); toastLater('Premio agregado');
   },
   async credentials(f) { await api('/company/credentials', { method: 'POST', body: JSON.stringify({ name: f.name.value, email: f.email.value, password: f.password.value }) }); await loadCompany(); toastLater('Acceso guardado. Ya podés entrar con tu email y clave.') },
+  async forgot(f) {
+    const d = await api('/password/forgot', { method: 'POST', body: JSON.stringify({ kind: ui.role === 'comercio' ? 'company' : 'person', id: f.id.value }) });
+    ui.forgotSent = true; ui.testLink = d.testLink || null;
+  },
+  async reset(f) {
+    if (f.password.value !== f.password2.value) throw new Error('Las dos claves no coinciden');
+    const d = await api('/password/reset', { method: 'POST', body: JSON.stringify({ token: ui.resetToken, password: f.password.value }) });
+    ui.resetToken = null; ui.authTab = 'login';
+    if (d.kind === 'company') { ui.role = 'comercio'; setCToken(d.token); await loadCompany() }
+    else { ui.role = 'cliente'; setToken(d.token); await loadAll() }
+    toastLater('¡Listo! Guardamos tu clave nueva');
+  },
   async login(f) { const d = await api('/sessions', { method: 'POST', body: JSON.stringify({ id: f.id.value, password: f.password.value }) }); setToken(d.token); await loadAll() },
   async signup(f) {
     const body = { dni: f.dni.value, name: f.name.value, birthDate: f.birthDate.value, email: f.email.value, password: f.password.value, acceptsPrivacy: f.acceptsPrivacy.checked };
@@ -928,10 +970,19 @@ document.addEventListener('submit', e => {
   e.preventDefault(); const fn = forms[f.dataset.form]; if (fn) run(() => fn(f));
 });
 
+// Link de "¿Olvidaste tu clave?" que llegó por email (#clave=...).
+function readResetLink() {
+  const reset = location.hash.match(/^#clave=([A-Za-z0-9_-]{20,})$/);
+  if (!reset) return false;
+  ui.authTab = 'reset'; ui.resetToken = reset[1]; ui.err = '';
+  history.replaceState(null, '', location.pathname);
+  return true;
+}
+addEventListener('hashchange', () => { if (readResetLink()) render() });
 (async () => {
   try { const t = localStorage.getItem('zigeme-theme'); if (t) applyTheme(t) } catch (e) {}
   const m = location.hash.match(/^#comercio(?:-(\d+))?$/);
-  if (m) {
+  if (readResetLink()) {} else if (m) {
     // Entrada desde "Mis aplicaciones" de Tienda Nube: la instalación dejó una sesión del comercio.
     ui.role = 'comercio'; if (m[1]) ui.storeId = Number(m[1]);
     try { const d = await api('/company/from-panel', { method: 'POST' }); setCToken(d.token) } catch (e) {}
