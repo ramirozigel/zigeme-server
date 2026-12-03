@@ -158,6 +158,7 @@ export function companyRoutes({ pool, config }) {
               to_char(pe.birth_date, 'YYYY-MM-DD') AS "birthDate", (p.person_id IS NOT NULL) AS registrado,
               COUNT(*)::int AS compras, SUM(p.amount)::float AS gastado, SUM(p.brand_points)::int AS acumulados,
               MAX(p.created_at) AS ultima,
+              COUNT(*) FILTER (WHERE p.stamp)::int AS sellos,
               CASE WHEN COUNT(*) > 1 THEN ROUND((EXTRACT(EPOCH FROM MAX(p.created_at) - MIN(p.created_at)) / 86400 / (COUNT(*) - 1))::numeric, 1)::float END AS "diasRecompra",
               CASE WHEN p.person_id IS NULL THEN SUM(p.brand_points)::int
                    ELSE (SELECT COALESCE(SUM(m.points),0)::int FROM point_movements m WHERE m.person_id = p.person_id AND m.store_id = $1) END AS saldo
@@ -166,6 +167,41 @@ export function companyRoutes({ pool, config }) {
        GROUP BY p.person_id, COALESCE(pe.email, p.buyer_email), COALESCE(pe.dni, p.buyer_dni), pe.name, pe.birth_date
        ORDER BY acumulados DESC LIMIT 500`, [s.id]);
     res.json({ clientes: rows });
+  }));
+
+  // Tarjeta de sellos de la tienda.
+  r.get('/stores/:id/stamps', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const { rows: [p] } = await pool.query(`SELECT * FROM stamp_programs WHERE store_id = $1`, [s.id]);
+    const { rows: [k] } = await pool.query(
+      `SELECT (SELECT COUNT(*) FROM purchases WHERE store_id = $1 AND stamp AND status = 'credited')::int AS otorgados,
+              (SELECT COUNT(*) FROM stamp_cards WHERE store_id = $1 AND status = 'issued')::int AS completadas,
+              (SELECT COUNT(*) FROM stamp_cards WHERE store_id = $1 AND used_at IS NOT NULL)::int AS usadas`, [s.id]);
+    res.json({
+      programa: p ? { active: p.active, minAmount: Number(p.min_amount), needed: p.stamps_needed, title: p.reward_title,
+        type: p.reward_type, value: p.reward_value == null ? null : Number(p.reward_value), validDays: p.valid_days } : null,
+      indicadores: k,
+    });
+  }));
+
+  r.post('/stores/:id/stamps', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const { active, minAmount, needed, title, type, value, validDays } = req.body;
+    const min = Number(minAmount), n = Number(needed), dias = Number(validDays || 30), v = Number(value);
+    if (!(min >= 0)) throw httpError(400, 'El monto mínimo no es válido');
+    if (!Number.isInteger(n) || n < 2 || n > 20) throw httpError(400, 'La tarjeta tiene que tener entre 2 y 20 sellos');
+    if (!String(title || '').trim()) throw httpError(400, 'Poné un nombre al premio');
+    if (!['percentage', 'absolute', 'shipping'].includes(type)) throw httpError(400, 'Tipo de premio inválido');
+    if (type === 'percentage' && !(v > 0 && v <= 100)) throw httpError(400, 'El porcentaje tiene que estar entre 1 y 100');
+    if (type === 'absolute' && !(v > 0)) throw httpError(400, 'Poné el monto del descuento');
+    if (!(dias >= 1 && dias <= 365)) throw httpError(400, 'La validez del cupón tiene que ser entre 1 y 365 días');
+    await pool.query(
+      `INSERT INTO stamp_programs (store_id, active, min_amount, stamps_needed, reward_title, reward_type, reward_value, valid_days, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
+       ON CONFLICT (store_id) DO UPDATE SET active=$2, min_amount=$3, stamps_needed=$4, reward_title=$5, reward_type=$6,
+         reward_value=$7, valid_days=$8, updated_at=now()`,
+      [s.id, !!active, min, n, String(title).trim().slice(0, 80), type, type === 'shipping' ? null : v, dias]);
+    res.json({ ok: true });
   }));
 
   r.get('/stores/:id/rewards', wrap(async (req, res) => {

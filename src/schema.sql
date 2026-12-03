@@ -142,4 +142,33 @@ ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ;
 ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS used_purchase_id BIGINT REFERENCES purchases(id);
 ALTER TABLE welcome_coupons ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ;
 ALTER TABLE welcome_coupons ADD COLUMN IF NOT EXISTS used_purchase_id BIGINT REFERENCES purchases(id);
-CREATE INDEX IF NOT EXISTS purchases_store_date_idx ON purchases (store_id, created_at); -- data URL chica (PNG/JPG/WebP)
+CREATE INDEX IF NOT EXISTS purchases_store_date_idx ON purchases (store_id, created_at);
+
+-- v5: tarjeta de sellos (la activa cada tienda). Un sello por compra que supere el mínimo, sin contar el envío.
+CREATE TABLE IF NOT EXISTS stamp_programs (
+  store_id       BIGINT PRIMARY KEY REFERENCES stores(id),
+  active         BOOLEAN NOT NULL DEFAULT false,
+  min_amount     NUMERIC(14,2) NOT NULL DEFAULT 0,
+  stamps_needed  INTEGER NOT NULL DEFAULT 6 CHECK (stamps_needed BETWEEN 2 AND 20),
+  reward_title   TEXT NOT NULL DEFAULT 'Premio de la tarjeta',
+  reward_type    TEXT NOT NULL DEFAULT 'percentage' CHECK (reward_type IN ('percentage','absolute','shipping')),
+  reward_value   NUMERIC(12,2),
+  valid_days     INTEGER NOT NULL DEFAULT 30,
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE purchases ADD COLUMN IF NOT EXISTS stamp BOOLEAN NOT NULL DEFAULT false;
+-- Cada tarjeta completa que se canjeó por un cupón (gasta stamps_used sellos).
+CREATE TABLE IF NOT EXISTS stamp_cards (
+  id                 BIGSERIAL PRIMARY KEY,
+  person_id          BIGINT NOT NULL REFERENCES people(id),
+  store_id           BIGINT NOT NULL REFERENCES stores(id),
+  stamps_used        INTEGER NOT NULL,
+  title              TEXT NOT NULL,
+  coupon_code        TEXT,
+  platform_coupon_id TEXT,
+  status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','issued','failed')),
+  end_date           DATE,
+  used_at            TIMESTAMPTZ,
+  used_purchase_id   BIGINT REFERENCES purchases(id),
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+); -- data URL chica (PNG/JPG/WebP)

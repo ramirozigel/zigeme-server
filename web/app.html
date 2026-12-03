@@ -233,6 +233,14 @@ button.li { cursor: pointer } button.li:hover { background: var(--sunk) }
 .screen .home-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px }
 
 /* Tarjetas para la wallet */
+.stampcard { border-radius: 20px; padding: 18px; display: grid; gap: 12px; background: var(--sun); color: #22264b; box-shadow: 0 10px 24px rgb(21 23 46 / 0.14) }
+.stampcard .st-top { display: flex; align-items: center; gap: 10px; justify-content: space-between }
+.stampcard .st-top b { font-weight: 800; font-size: 1.05rem }
+.stampcard .st-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px }
+.stampcard .st { aspect-ratio: 1; border-radius: 50%; border: 2px dashed rgb(34 38 75 / 0.35); display: grid; place-items: center; font-weight: 800; font-size: 0.8rem; color: rgb(34 38 75 / 0.45); background: rgb(255 255 255 / 0.35) }
+.stampcard .st.on { border: 0; background: #22264b; color: #ffcf3f; font-size: 1rem; transform: rotate(-8deg) }
+.stampcard .st.last { border-style: solid }
+.stampcard .small { color: #22264b; opacity: .85 }
 .wcard { position: relative; border-radius: 20px; padding: 18px; display: grid; gap: 12px; min-height: 200px; overflow: hidden; box-shadow: 0 10px 24px rgb(21 23 46 / 0.18) }
 .wcard::after { content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px; border-radius: 50%; background: rgb(255 255 255 / 0.12) }
 .wcard .wtop { display: flex; align-items: center; gap: 10px; position: relative; z-index: 1 }
@@ -365,8 +373,8 @@ async function loadStoreData() {
   SD = {};
   if (!ui.storeId) return;
   const id = ui.storeId;
-  const [a, b, c] = await Promise.all([api(`/company/stores/${id}/summary`), api(`/company/stores/${id}/customers`), api(`/company/stores/${id}/rewards`)]);
-  SD = { summary: a, customers: b.clientes, rewards: c.premios };
+  const [a, b, c, d] = await Promise.all([api(`/company/stores/${id}/summary`), api(`/company/stores/${id}/customers`), api(`/company/stores/${id}/rewards`), api(`/company/stores/${id}/stamps`)]);
+  SD = { summary: a, customers: b.clientes, rewards: c.premios, stamps: d };
 }
 const curStore = () => C?.tiendas.find(t => t.id === ui.storeId);
 function logout() { setToken(null); D = null; ui = { ...ui, screen: null, tab: 'inicio', brandId: null, err: '' }; render() }
@@ -374,20 +382,31 @@ function logout() { setToken(null); D = null; ui = { ...ui, screen: null, tab: '
 async function loadAll() {
   const me = await api('/me');
   if (!me.emailVerified) { D = { me }; ui.screen = 'verify'; return }
-  const [p, s, r, c, a] = await Promise.all([api('/me/points'), api('/stores'), api('/rewards'), api('/me/coupons'), api('/me/activity')]);
+  const [p, s, r, c, a, st] = await Promise.all([api('/me/points'), api('/stores'), api('/rewards'), api('/me/coupons'), api('/me/activity'), api('/me/stamps')]);
   const num = v => v === null || v === undefined ? null : Number(v); // Postgres devuelve los ids como texto
   D = { me,
     saldos: p.saldos.map(x => ({ ...x, store_id: num(x.store_id) })),
     stores: s.tiendas.map(x => ({ ...x, id: num(x.id) })),
     rewards: r.premios.map(x => ({ ...x, id: num(x.id), store_id: num(x.store_id), coupon_value: num(x.coupon_value) })),
     coupons: c.cupones.map(x => ({ ...x, storeId: num(x.storeId) })),
-    activity: a.movimientos.map(x => ({ ...x, storeId: num(x.storeId), amount: num(x.amount) })) };
+    activity: a.movimientos.map(x => ({ ...x, storeId: num(x.storeId), amount: num(x.amount) })),
+    stamps: st.sellos.map(x => ({ ...x, storeId: num(x.storeId) })) };
   ui.screen = null;
 }
 const zigemePts = () => (D.saldos.find(x => x.store_id === null) || {}).points || 0;
 const ptsIn = id => (D.saldos.find(x => x.store_id === id) || {}).points || 0;
 const myStores = () => D.stores.filter(s => D.saldos.some(x => x.store_id === s.id));
 const storeById = id => D.stores.find(s => s.id === id);
+const stampsIn = id => (D.stamps.find(x => x.storeId === id) || {}).have || 0;
+function stampCard(s, have, opts = {}) {
+  const c = s.sellos, n = c.needed, full = have >= n, on = Math.min(have, n);
+  return `<div class="stampcard">
+    <div class="st-top"><div style="display:flex;align-items:center;gap:10px">${av(s)}<div><span class="small" style="display:block;font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:.68rem">Tarjeta de sellos</span><b>${esc(s.name)}</b></div></div><b>${on}/${n}</b></div>
+    <div class="st-grid" role="img" aria-label="${on} de ${n} sellos">${Array.from({ length: n }, (_, i) => `<span class="st ${i < on ? 'on' : ''} ${i === n - 1 ? 'last' : ''}">${i < on ? 'Z' : i === n - 1 ? '🎁' : i + 1}</span>`).join('')}</div>
+    <span class="small">${full ? `¡Completaste la tarjeta! Canjeala por: <b>${esc(c.title)}</b>` : `Un sello por cada compra ${c.minAmount > 0 ? `de más de <b>${ars(c.minAmount)}</b>` : ''} (sin contar el envío). Con ${n} sellos te llevás: <b>${esc(c.title)}</b>`}</span>
+    ${opts.action && full ? `<div><button class="btn pri" style="background:#22264b;color:#ffcf3f" data-act="stampRedeem" data-v="${s.id}" ${ui.busy ? 'disabled' : ''}>Canjear tarjeta</button></div>` : ''}
+  </div>`;
+}
 
 /* ---------- Piezas ---------- */
 function toast(msg) { const l = document.getElementById('layer'); if (!l) return; l.querySelector('.toast')?.remove(); l.insertAdjacentHTML('beforeend', `<div class="toast" role="status">${msg}</div>`); setTimeout(() => l.querySelector('.toast')?.remove(), 3800) }
@@ -524,6 +543,10 @@ function viewHome() {
         ${brands.map(s => `<button class="li" data-act="openBrand" data-v="${s.id}">${av(s)}<div><b>${esc(s.name)}</b><span class="s">${D.rewards.filter(r => r.store_id === s.id).length} premios para canjear</span></div><strong>${nf(ptsIn(s.id))}</strong></button>`).join('') || '<p class="muted small">Todavía no sumaste en ninguna marca.</p>'}
         <button class="li" data-act="tab" data-v="tiendas" style="border:0"><span class="mono-av" style="background:var(--sunk);color:var(--ink)">+</span><div><b>Sumá en más marcas</b><span class="s">Comprá con ${esc(D.me.email)} en cualquier tienda adherida</span></div><strong></strong></button>
       </section>
+      ${D.stores.some(s => s.sellos && stampsIn(s.id) > 0) ? `<section class="home stack" style="gap:10px">
+        <div class="sec">Mis tarjetas de sellos</div>
+        ${D.stores.filter(s => s.sellos && stampsIn(s.id) > 0).map(s => `<button style="all:unset;cursor:pointer;display:block" data-act="openBrand" data-v="${s.id}">${stampCard(s, stampsIn(s.id))}</button>`).join('')}
+      </section>` : ''}
       <section class="home">
         <div class="sec">Mis cupones</div>
         ${couponsTable(D.coupons.slice(0, 5))}
@@ -539,6 +562,7 @@ function viewBrand(s) {
   const welcome = mine.find(k => k.kind === 'bienvenida');
   return `${appbar(esc(s.name), 'closeBrand')}<main class="buyer wrap">
     <section class="stack" style="gap:10px">${walletCard(s.id)}</section>
+    ${s.sellos ? `<section class="stack" style="gap:10px">${stampCard(s, stampsIn(s.id), { action: true })}</section>` : ''}
     <section class="card">
       ${!bought && s.welcomePct ? `<div class="promo" style="background:var(--sun-soft)"><span class="k" style="color:var(--ink)">Cupón de bienvenida para socios ZIGEME</span><span style="font-weight:500">${nf(s.welcomePct)}% off en tu primera compra en ${esc(s.name)}</span>
         ${welcome ? `<div class="row" style="align-items:center;flex-wrap:nowrap"><span class="code" style="flex:1 1 auto">${esc(welcome.code)}</span><button class="btn sm pri" style="flex:0 0 auto" data-act="copy" data-v="${esc(welcome.code)}">Copiar</button></div>` : `<div><button class="btn sm pri" data-act="welcome" data-v="${s.id}" ${ui.busy ? 'disabled' : ''}>Pedir mi cupón</button></div>`}
@@ -561,6 +585,7 @@ function viewCards() {
     <p class="muted small">Tus tarjetas de socio. Mostralas al pagar en el local.</p>
     <section class="stack" style="gap:10px">${walletCard('zigeme')}</section>
     ${myStores().map(s => `<section class="stack" style="gap:10px">${walletCard(s.id)}</section>`).join('')}
+    ${D.stores.filter(s => s.sellos && stampsIn(s.id) > 0).map(s => `<section class="stack" style="gap:10px">${stampCard(s, stampsIn(s.id), { action: true })}</section>`).join('')}
     <p class="wnote">Muy pronto vas a poder guardarlas en Apple Wallet y Google Wallet.</p>
   </main>`;
 }
@@ -570,7 +595,7 @@ function viewStores() {
     <div class="grid">${D.stores.map(s => { const bought = D.saldos.some(x => x.store_id === s.id);
       return `<div class="card">
         <div class="brand-top">${av(s)}<div><h3>${esc(s.name)}</h3><span class="small muted">${esc(host(s.url))}</span></div></div>
-        <div class="acts" style="justify-content:start"><span class="chip">1 pt cada ${ars(1000)}</span>${s.welcomePct && !bought ? `<span class="chip sh">${nf(s.welcomePct)}% de bienvenida</span>` : ''}<span class="chip">${D.rewards.filter(r => r.store_id === s.id).length} premios</span></div>
+        <div class="acts" style="justify-content:start"><span class="chip">1 pt cada ${ars(1000)}</span>${s.welcomePct && !bought ? `<span class="chip sh">${nf(s.welcomePct)}% de bienvenida</span>` : ''}<span class="chip">${D.rewards.filter(r => r.store_id === s.id).length} premios</span>${s.sellos ? `<span class="chip sh">Tarjeta de ${s.sellos.needed} sellos</span>` : ''}</div>
         <div>${siteBtn(s)}</div>
         <div class="cost reward">${bought ? `<span class="pts">${nf(ptsIn(s.id))} pts</span>` : '<span class="small muted">Todavía no sumás acá</span>'}<button class="btn sm ${bought ? '' : 'pri'}" data-act="openBrand" data-v="${s.id}">${bought ? 'Ver mis puntos' : 'Ver beneficios'}</button></div>
       </div>` }).join('') || '<p class="muted">Todavía no hay tiendas adheridas.</p>'}</div>
@@ -647,11 +672,35 @@ function sPuntos(st) {
     </div>
     <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Sumar puntos</button></div>
   </form>
+  ${stampForm(st)}
   <form class="card" data-form="welcome">
     <h3>Cupón de bienvenida</h3>
     <p class="small muted">Lo ven los socios de ZIGEME que todavía no te compraron, en Tiendas adheridas. Cada uno lo pide una vez y se crea en tu tienda para su primera compra.</p>
     <div class="row"><label class="f">Descuento (%) <span class="h">Vacío o 0 = sin cupón</span><input name="pct" type="number" min="0" max="90" value="${st.welcomePct ?? ''}"></label></div>
     <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar cupón</button></div>
+  </form>`;
+}
+function stampForm(st) {
+  const p = SD.stamps.programa || { active: false, minAmount: 0, needed: 6, title: '', type: 'percentage', value: '', validDays: 30 }, k = SD.stamps.indicadores;
+  const prev = { id: st.id, name: st.name, logo: st.logo, color: st.color, sellos: { needed: p.needed, minAmount: p.minAmount, title: p.title || 'Tu premio' } };
+  return `<form class="card" data-form="stamps">
+    <div class="head"><h3>Tarjeta de sellos</h3>${p.active ? '<span class="chip ok">● Activa</span>' : '<span class="chip">Apagada</span>'}</div>
+    <p class="small muted">Cada compra que supere el monto mínimo (sin contar el envío) le da un sello al cliente. Cuando completa la tarjeta, la canjea desde la app por un cupón de uso único en tu tienda. Convive con los puntos.</p>
+    <label class="f" style="flex-direction:row;align-items:center;gap:10px;display:flex"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} style="width:22px;height:22px"> Activar la tarjeta de sellos</label>
+    <div class="row">
+      <label class="f">Compra mínima para un sello ($)<input name="minAmount" type="number" min="0" step="1" value="${p.minAmount || ''}" placeholder="Ej: 40000"></label>
+      <label class="f">Sellos para completar<input name="needed" type="number" min="2" max="20" required value="${p.needed}"></label>
+    </div>
+    <div class="row">
+      <label class="f">Premio<input name="title" required value="${esc(p.title)}" placeholder="Ej: 20% off en tu próxima compra"></label>
+      <label class="f">Tipo<select name="type">${[['percentage', '% de descuento'], ['absolute', '$ de descuento'], ['shipping', 'Envío gratis']].map(([v, l]) => `<option value="${v}" ${p.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f">Valor <span class="h">% o $ · vacío si es envío</span><input name="value" type="number" min="0" step="0.01" value="${p.value ?? ''}"></label>
+      <label class="f">Cupón vence a los (días)<input name="validDays" type="number" min="1" max="365" value="${p.validDays}"></label>
+    </div>
+    <span class="small muted">Así la ven tus clientes:</span>
+    ${stampCard(prev, Math.min(2, p.needed - 1))}
+    ${SD.stamps.programa ? `<p class="small muted">${nf(k.otorgados)} sellos entregados · ${nf(k.completadas)} tarjetas canjeadas · ${nf(k.usadas)} cupones usados</p>` : ''}
+    <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar tarjeta</button></div>
   </form>`;
 }
 function sCanjes(st) {
@@ -809,6 +858,13 @@ const acts = {
     modal(`<h2>¿Canjear ${nf(r.cost_points)} pts?</h2><p>${esc(r.title)} en ${esc(s?.name || 'ZIGEME')}. Se crea un cupón de uso único en la tienda.</p>
       <div class="row"><button class="btn ghost" data-act="closeModal">Cancelar</button><button class="btn pri" data-act="redeemOk" data-v="${r.id}">Canjear</button></div>`);
   },
+  async stampRedeem(v) {
+    let d = null;
+    await run(async () => { d = await api(`/stores/${v}/stamp-card`, { method: 'POST' }); await loadAll() });
+    if (d) modal(`<span class="eyebrow">Tarjeta completa</span><h2>${esc(d.title)}</h2><div class="cupon-big">${esc(d.couponCode)}</div>
+        <p class="small muted">Usalo en el checkout de la tienda. Vale una sola vez y vence el ${fdate(d.endDate)}. Tu tarjeta arranca de nuevo.</p>
+        <div class="row"><button class="btn" data-act="copy" data-v="${esc(d.couponCode)}">Copiar</button>${d.storeUrl ? `<a class="btn pri" href="${esc(d.storeUrl)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Ir a la tienda</a>` : ''}<button class="btn ghost" data-act="closeModal">Listo</button></div>`);
+  },
   async redeemOk(v) {
     closeModal(); let d = null;
     await run(async () => { d = await api('/redemptions', { method: 'POST', body: JSON.stringify({ rewardId: Number(v) }) }); await loadAll() });
@@ -838,6 +894,10 @@ const forms = {
     await loadStoreData(); toastLater(d.pendiente ? 'Venta cargada. Los puntos quedan pendientes hasta que el cliente se registre.' : 'Venta cargada y puntos acreditados');
   },
   async welcome(f) { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ welcomePct: f.pct.value }) }); await loadCompany(); toastLater('Cupón de bienvenida guardado') },
+  async stamps(f) {
+    await api(`/company/stores/${ui.storeId}/stamps`, { method: 'POST', body: JSON.stringify({ active: f.active.checked, minAmount: f.minAmount.value || 0, needed: Number(f.needed.value), title: f.title.value, type: f.type.value, value: f.value.value, validDays: f.validDays.value }) });
+    await loadStoreData(); toastLater(f.active.checked ? 'Tarjeta de sellos activa' : 'Tarjeta de sellos guardada (apagada)');
+  },
   async reward(f) {
     await api(`/company/stores/${ui.storeId}/rewards`, { method: 'POST', body: JSON.stringify({ title: f.title.value, cost: f.cost.value, type: f.type.value, value: f.value.value, validDays: f.validDays.value }) });
     await loadStoreData(); toastLater('Premio agregado');

@@ -189,6 +189,28 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
     assert.ok(dash.actual.ventas >= 10000);
     const cli2 = await (await fetch(`${base}/api/company/stores/${sid}/customers`, { headers: ca })).json();
     assert.ok(cli2.clientes.find((x) => x.email === 'ana@mail.com').diasRecompra !== null);
+    // Tarjeta de sellos: 1 sello por compra de más de $4.000; con 2 sellos se canjea un cupón
+    const malSellos = await fetch(`${base}/api/company/stores/${sid}/stamps`, { method: 'POST', headers: ca, body: JSON.stringify({ active: true, minAmount: 4000, needed: 1, title: 'x', type: 'percentage', value: 10 }) });
+    assert.equal(malSellos.status, 400);
+    assert.equal((await fetch(`${base}/api/company/stores/${sid}/stamps`, { method: 'POST', headers: ca, body: JSON.stringify({ active: true, minAmount: 4000, needed: 2, title: '20% off', type: 'percentage', value: 20, validDays: 15 }) })).status, 200);
+    for (const amount of [5000, 1000, 4500]) {
+      await fetch(`${base}/api/company/stores/${sid}/sales`, { method: 'POST', headers: ca, body: JSON.stringify({ email: 'ana@mail.com', amount }) });
+    }
+    const pubS = (await (await fetch(`${base}/api/stores`)).json()).tiendas.find((t) => Number(t.id) === Number(sid));
+    assert.deepEqual(pubS.sellos, { minAmount: 4000, needed: 2, title: '20% off' });
+    const st1 = (await (await fetch(`${base}/api/me/stamps`, { headers: auth })).json()).sellos.find((x) => Number(x.storeId) === Number(sid));
+    assert.equal(st1.have, 2);
+    const canjeS = await fetch(`${base}/api/stores/${sid}/stamp-card`, { method: 'POST', headers: auth });
+    assert.equal(canjeS.status, 201);
+    const cs = await canjeS.json();
+    assert.match(cs.couponCode, /^ZGMS/);
+    const st2 = (await (await fetch(`${base}/api/me/stamps`, { headers: auth })).json()).sellos.find((x) => Number(x.storeId) === Number(sid));
+    assert.equal(st2.have, 0);
+    assert.equal((await fetch(`${base}/api/stores/${sid}/stamp-card`, { method: 'POST', headers: auth })).status, 400);
+    const misCupones = (await (await fetch(`${base}/api/me/coupons`, { headers: auth })).json()).cupones;
+    assert.ok(misCupones.some((k) => k.kind === 'sellos' && k.code === cs.couponCode));
+    const ks = (await (await fetch(`${base}/api/company/stores/${sid}/stamps`, { headers: ca })).json());
+    assert.equal(ks.indicadores.otorgados, 2); assert.equal(ks.indicadores.completadas, 1); assert.equal(ks.programa.needed, 2);
     const otra = await fetch(`${base}/api/company/stores/${sid}/summary`, { headers: { authorization: 'Bearer x' } });
     assert.equal(otra.status, 401);
 
