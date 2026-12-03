@@ -20,7 +20,13 @@ Servidor Node.js + Postgres que conecta ZIGEME con las tiendas.
 | URL Customers Data Request | `https://TU-SERVIDOR/webhooks/tiendanube/customers-data-request` |
 | Permisos (scopes) | `read_orders`, `read_customers`, `write_coupons` |
 
-## Cómo correrlo
+## Publicarlo en Render
+1. En [Render](https://render.com): **New → Blueprint** y elegí este repositorio. Usa `render.yaml` y crea el servidor y la base de datos.
+2. Render te pide dos datos: `TIENDANUBE_CLIENT_SECRET` (copialo del Portal de Partners y pegalo solo ahí) y `CONTACT_EMAIL`.
+3. Cuando termine, copiá la dirección del servidor (por ejemplo `https://zigeme-server.onrender.com`) y cargá las URLs de la tabla de arriba en Configuración del Portal de Partners.
+4. Abrí `https://TU-SERVIDOR/health`: tiene que decir `{"ok":true}`.
+
+## Cómo correrlo en tu compu
 ```bash
 cp .env.example .env     # completar (el secreto de la app va SOLO acá o en el hosting)
 npm install

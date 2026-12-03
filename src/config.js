@@ -7,7 +7,7 @@ function required(name) {
 
 export function loadConfig() {
   return {
-    appUrl: required('APP_URL').replace(/\/$/, ''),
+    appUrl: (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || required('APP_URL')).replace(/\/$/, ''),
     port: Number(process.env.PORT || 3000),
     databaseUrl: required('DATABASE_URL'),
     sessionSecret: required('SESSION_SECRET'),
