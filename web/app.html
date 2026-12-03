@@ -316,7 +316,15 @@ function logout() { setToken(null); D = null; ui = { ...ui, screen: null, tab: '
 
 async function loadAll() {
   const me = await api('/me');
-  if (!me.emailVerified) { D = { me }; ui.screen = 'verify'; return }
+  if (!me.emailVerified) {
+    D = { me }; ui.screen = 'verify';
+    // Si entra sin un código vigente en pantalla (por ejemplo, una cuenta creada antes), pedimos uno automáticamente.
+    if (!ui.testCode && !ui.autoSent) {
+      ui.autoSent = true;
+      try { const d = await api('/people/resend', { method: 'POST' }); ui.testCode = d.testCode || null } catch (e) {}
+    }
+    return;
+  }
   const [p, s, r, c, a] = await Promise.all([api('/me/points'), api('/stores'), api('/rewards'), api('/me/coupons'), api('/me/activity')]);
   const num = v => v === null || v === undefined ? null : Number(v); // Postgres devuelve los ids como texto
   D = { me,
