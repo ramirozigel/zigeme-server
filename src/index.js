@@ -9,6 +9,7 @@ import { cuentaRoutes } from './routes/cuenta.js';
 import { legalRoutes } from './routes/legal.js';
 import { companyRoutes } from './routes/company.js';
 import { createMailer } from './core/email.js';
+import { passwordRoutes } from './routes/password.js';
 
 const config = loadConfig();
 const pool = createPool(config.databaseUrl);
@@ -33,6 +34,7 @@ app.get('/health', (req, res) => res.json({ ok: true }));
 const tnRoutes = tiendanubeRoutes({ pool, tn, config, log });
 app.use(tnRoutes.router);
 app.use('/api/company', companyRoutes({ pool, config }));
+app.use('/api/password', passwordRoutes({ pool, config, mailer, log }));
 app.use('/api', apiRoutes({ pool, config, adapterFor, mailer }));
 app.use(panelRoutes({ pool, config }));
 app.use(cuentaRoutes());

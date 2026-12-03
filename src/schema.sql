@@ -172,3 +172,15 @@ CREATE TABLE IF NOT EXISTS stamp_cards (
   used_purchase_id   BIGINT REFERENCES purchases(id),
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 ); -- data URL chica (PNG/JPG/WebP)
+
+-- v6: "¿Olvidaste tu clave?". Links de un solo uso (se guarda el hash, no el link).
+CREATE TABLE IF NOT EXISTS password_resets (
+  id          BIGSERIAL PRIMARY KEY,
+  kind        TEXT NOT NULL CHECK (kind IN ('person','company')),
+  account_id  BIGINT NOT NULL,
+  token_hash  TEXT NOT NULL UNIQUE,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  used_at     TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS password_resets_account_idx ON password_resets (kind, account_id);

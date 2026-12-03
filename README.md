@@ -9,6 +9,7 @@ Servidor Node.js + Postgres que conecta ZIGEME con las tiendas.
 - **Cancelaciones**: `order/cancelled` descuenta los puntos de esa venta.
 - **Privacidad (obligatorio para homologar)**: `store/redact`, `customers/redact` y `customers/data_request`.
 - **App de cliente** (`/app`, formato celular, estilo billetera soleada): registro con verificación de email, puntos por marca y ZIGEME, tarjetas, tiendas adheridas, cupón de bienvenida, canjes y cupones.
+- **¿Olvidaste tu clave?** (clientes y empresas): manda por email un link de un solo uso que vence en 1 hora. No revela si un email está registrado. El link usa el dominio desde el que se pidió (zigeme.com.ar o el de Render); otros dominios se suman con `PUBLIC_HOSTS`.
 - **Privacidad y términos** (`/privacidad`, `/terminos`): borradores a revisar con un abogado.
 - **Panel del comercio** (`/panel`): últimas ventas, carga manual, premios y cupón de bienvenida.
 - **API de la billetera** (`/api`): registro de persona (DNI, email, clave, nacimiento, +18), login, saldos, tiendas adheridas, premios y canje.
