@@ -130,3 +130,9 @@ CREATE TABLE IF NOT EXISTS welcome_coupons (
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (person_id, store_id)
 );
+
+-- v3: cuenta de empresa con login propio y varias tiendas
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS login_email TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS companies_login_email_idx ON companies (login_email) WHERE login_email IS NOT NULL;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS logo TEXT; -- data URL chica (PNG/JPG/WebP)

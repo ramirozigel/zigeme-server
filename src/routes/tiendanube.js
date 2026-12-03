@@ -2,14 +2,18 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { upsertStore, findStore, storeForAdapter, recordSale, reverseSale } from '../core/ledger.js';
-import { sign } from '../core/auth.js';
+import { sign, verify, readCookie } from '../core/auth.js';
 
 export function tiendanubeRoutes({ pool, tn, config, log }) {
   const r = express.Router();
 
   // Link para instalar desde fuera de Tienda Nube (ej. nuestra web).
+  // Si viene ?link=<token firmado> desde el panel de empresa, la tienda nueva se suma a esa empresa.
   r.get('/tiendanube/install', (req, res) => {
-    const state = crypto.randomBytes(16).toString('hex');
+    const link = verify(config.sessionSecret, req.query.link);
+    const state = link?.companyId
+      ? sign(config.sessionSecret, { companyId: link.companyId, n: crypto.randomBytes(6).toString('hex') }, 1800)
+      : crypto.randomBytes(16).toString('hex');
     res.redirect(tn.installUrl(state));
   });
 
@@ -28,18 +32,28 @@ export function tiendanubeRoutes({ pool, tn, config, log }) {
           `UPDATE stores SET name = COALESCE($2, name), url = COALESCE($3, url) WHERE id = $1 RETURNING *`,
           [store.id, info.name, info.url]);
         store = rows[0];
-        if (!store.company_id) {
+        // Empresa dueña: la que pidió vincular (state firmado), o la de la sesión abierta en este navegador,
+        // o la que ya tenía la tienda; si no hay ninguna, se crea una empresa nueva.
+        const fromState = verify(config.sessionSecret, req.query.state)?.companyId;
+        const fromCookie = verify(config.sessionSecret, readCookie(req, 'zg_panel'))?.companyId;
+        const companyId = fromState || store.company_id || fromCookie;
+        if (companyId && companyId !== store.company_id) {
+          await pool.query(`UPDATE stores SET company_id = $2 WHERE id = $1`, [store.id, companyId]);
+          store.company_id = companyId;
+        } else if (!store.company_id) {
           const { rows: [c] } = await pool.query(
             `INSERT INTO companies (name, email) VALUES ($1,$2) RETURNING id`, [info.name, info.email]);
           await pool.query(`UPDATE stores SET company_id = $2 WHERE id = $1`, [store.id, c.id]);
+          store.company_id = c.id;
         }
       } catch (e) { log.warn('No se pudieron leer los datos de la tienda', e.message); }
       await tn.registerWebhooks(adapterStore, config.appUrl);
 
-      const session = sign(config.sessionSecret, { storeId: store.id }, 8 * 3600);
+      const session = sign(config.sessionSecret, { storeId: store.id, companyId: Number(store.company_id) || null }, 8 * 3600);
       res.setHeader('Set-Cookie',
         `zg_panel=${encodeURIComponent(session)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`);
-      res.redirect('/panel');
+      // Entra al panel de empresa de la app (formato celular) con esta tienda elegida.
+      res.redirect(`/app#comercio-${store.id}`);
     } catch (e) {
       log.error('Error en la instalación', e);
       res.status(500).send('No pudimos completar la instalación. Probá de nuevo en unos minutos.');

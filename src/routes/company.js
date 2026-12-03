@@ -1,0 +1,201 @@
+// API del panel de empresa: login propio (email y clave) y administración de varias tiendas.
+// Autenticación: "Authorization: Bearer <token>" con { companyId }.
+import express from 'express';
+import { hashPassword, checkPassword, sign, verify, readCookie } from '../core/auth.js';
+import { normalizarEmail, normalizarDni } from '../core/points.js';
+import { recordSale, httpError } from '../core/ledger.js';
+
+const TOKEN_TTL = 7 * 86400;
+const MAX_LOGO = 300 * 1024; // data URL
+
+export function companyRoutes({ pool, config }) {
+  const r = express.Router();
+  r.use(express.json({ limit: '1mb' }));
+
+  const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
+    if (e.code === '23505') return res.status(409).json({ error: 'Ese email ya está en uso por otra empresa' });
+    if (!e.status) console.error(e);
+    res.status(e.status || 500).json({ error: e.status ? e.message : 'Error inesperado' });
+  });
+  const tokenFor = (companyId) => sign(config.sessionSecret, { companyId: Number(companyId), kind: 'company' }, TOKEN_TTL);
+
+  function auth(req) {
+    const data = verify(config.sessionSecret, (req.headers.authorization || '').replace(/^Bearer /i, ''));
+    if (!data?.companyId || data.kind !== 'company') throw httpError(401, 'Iniciá sesión como empresa');
+    return data.companyId;
+  }
+  async function ownStore(req) {
+    const companyId = auth(req);
+    const { rows: [s] } = await pool.query(
+      `SELECT * FROM stores WHERE id = $1 AND company_id = $2`, [Number(req.params.id), companyId]);
+    if (!s) throw httpError(404, 'Esa tienda no es de tu empresa');
+    return s;
+  }
+
+  // Login con email y clave.
+  r.post('/sessions', wrap(async (req, res) => {
+    const email = normalizarEmail(req.body.email);
+    const { rows: [c] } = await pool.query(`SELECT id, password_hash FROM companies WHERE login_email = $1`, [email]);
+    if (!c?.password_hash || !(await checkPassword(req.body.password || '', c.password_hash))) {
+      throw httpError(401, 'Email o clave incorrectos');
+    }
+    res.json({ token: tokenFor(c.id) });
+  }));
+
+  // Entrada desde "Mis aplicaciones" de Tienda Nube: la instalación dejó una cookie firmada.
+  r.post('/from-panel', wrap(async (req, res) => {
+    const s = verify(config.sessionSecret, readCookie(req, 'zg_panel'));
+    let companyId = s?.companyId;
+    if (!companyId && s?.storeId) {
+      const { rows: [st] } = await pool.query(`SELECT company_id FROM stores WHERE id = $1`, [s.storeId]);
+      companyId = st?.company_id;
+    }
+    if (!companyId) throw httpError(401, 'Entrá desde Mis aplicaciones en el admin de tu tienda');
+    res.json({ token: tokenFor(companyId), storeId: s.storeId || null });
+  }));
+
+  r.get('/me', wrap(async (req, res) => {
+    const companyId = auth(req);
+    const { rows: [c] } = await pool.query(
+      `SELECT id, name, email, login_email AS "loginEmail", password_hash IS NOT NULL AS "hasPassword" FROM companies WHERE id = $1`, [companyId]);
+    if (!c) throw httpError(401, 'Iniciá sesión como empresa');
+    const { rows: stores } = await pool.query(
+      `SELECT id, name, url, platform, status, color, logo, welcome_coupon_pct::float AS "welcomePct", installed_at AS "installedAt"
+       FROM stores WHERE company_id = $1 ORDER BY id`, [companyId]);
+    res.json({ empresa: c, tiendas: stores });
+  }));
+
+  // Crear o cambiar el acceso con email y clave (para entrar sin pasar por Tienda Nube).
+  r.post('/credentials', wrap(async (req, res) => {
+    const companyId = auth(req);
+    const email = normalizarEmail(req.body.email);
+    const name = String(req.body.name || '').trim().slice(0, 80) || null;
+    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw httpError(400, 'Email inválido');
+    if (!req.body.password || req.body.password.length < 8) throw httpError(400, 'La clave debe tener al menos 8 caracteres');
+    await pool.query(
+      `UPDATE companies SET login_email = $2, password_hash = $3, name = COALESCE($4, name) WHERE id = $1`,
+      [companyId, email, await hashPassword(req.body.password), name]);
+    res.json({ ok: true });
+  }));
+
+  // Link para vincular otra tienda de Tienda Nube a esta empresa.
+  r.post('/link', wrap(async (req, res) => {
+    const companyId = auth(req);
+    const link = sign(config.sessionSecret, { companyId }, 1800);
+    res.json({ url: `/tiendanube/install?link=${encodeURIComponent(link)}` });
+  }));
+
+  // Resumen de una tienda: indicadores, últimas ventas y cupones generados.
+  r.get('/stores/:id/summary', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const { rows: [k] } = await pool.query(
+      `SELECT
+         (SELECT COUNT(DISTINCT COALESCE(person_id::text, buyer_email, buyer_dni)) FROM purchases WHERE store_id = $1 AND status = 'credited')::int AS clientes,
+         (SELECT COALESCE(SUM(points),0) FROM point_movements WHERE store_id = $1)::int AS "puntosCirculacion",
+         (SELECT COUNT(*) FROM redemptions WHERE store_id = $1 AND status = 'issued')::int AS canjes,
+         (SELECT COALESCE(SUM(amount),0) FROM purchases WHERE store_id = $1 AND status = 'credited')::float AS ventas`, [s.id]);
+    const { rows: ventas } = await pool.query(
+      `SELECT p.id, p.created_at AS date, p.origin, COALESCE(pe.name, p.buyer_email, p.buyer_dni) AS cliente,
+              p.amount::float AS amount, p.brand_points AS "puntosTienda", p.zigeme_points AS "puntosZigeme",
+              p.status, p.person_id IS NOT NULL AS registrado
+       FROM purchases p LEFT JOIN people pe ON pe.id = p.person_id
+       WHERE p.store_id = $1 ORDER BY p.id DESC LIMIT 20`, [s.id]);
+    const { rows: cupones } = await pool.query(
+      `SELECT r.coupon_code AS code, w.title, COALESCE(pe.name, pe.email) AS cliente, r.created_at AS date, 'canje' AS kind
+       FROM redemptions r JOIN rewards w ON w.id = r.reward_id JOIN people pe ON pe.id = r.person_id
+       WHERE r.store_id = $1 AND r.status = 'issued'
+       UNION ALL
+       SELECT c.coupon_code, c.pct::int || '% de bienvenida', COALESCE(pe.name, pe.email), c.created_at, 'bienvenida'
+       FROM welcome_coupons c JOIN people pe ON pe.id = c.person_id WHERE c.store_id = $1
+       ORDER BY date DESC LIMIT 50`, [s.id]);
+    res.json({ indicadores: k, ventas, cupones });
+  }));
+
+  // Clientes de la tienda: compradores (con o sin cuenta ZIGEME) y su saldo en esta tienda.
+  r.get('/stores/:id/customers', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const { rows } = await pool.query(
+      `SELECT COALESCE(pe.email, p.buyer_email) AS email, COALESCE(pe.dni, p.buyer_dni) AS dni, pe.name,
+              to_char(pe.birth_date, 'YYYY-MM-DD') AS "birthDate", (p.person_id IS NOT NULL) AS registrado,
+              COUNT(*)::int AS compras, SUM(p.amount)::float AS gastado, SUM(p.brand_points)::int AS acumulados,
+              MAX(p.created_at) AS ultima,
+              CASE WHEN p.person_id IS NULL THEN SUM(p.brand_points)::int
+                   ELSE (SELECT COALESCE(SUM(m.points),0)::int FROM point_movements m WHERE m.person_id = p.person_id AND m.store_id = $1) END AS saldo
+       FROM purchases p LEFT JOIN people pe ON pe.id = p.person_id
+       WHERE p.store_id = $1 AND p.status = 'credited'
+       GROUP BY p.person_id, COALESCE(pe.email, p.buyer_email), COALESCE(pe.dni, p.buyer_dni), pe.name, pe.birth_date
+       ORDER BY acumulados DESC LIMIT 500`, [s.id]);
+    res.json({ clientes: rows });
+  }));
+
+  r.get('/stores/:id/rewards', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const { rows } = await pool.query(
+      `SELECT w.id, w.title, w.cost_points, w.coupon_type, w.coupon_value::float AS coupon_value, w.valid_days, w.active,
+              (SELECT COUNT(*) FROM redemptions r WHERE r.reward_id = w.id AND r.status = 'issued')::int AS canjes
+       FROM rewards w WHERE w.store_id = $1 ORDER BY w.active DESC, w.cost_points`, [s.id]);
+    res.json({ premios: rows });
+  }));
+
+  r.post('/stores/:id/rewards', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const { title, cost, type, value, validDays } = req.body;
+    if (!String(title || '').trim()) throw httpError(400, 'Poné un nombre al premio');
+    if (!(Number(cost) > 0)) throw httpError(400, 'El costo en puntos tiene que ser mayor a 0');
+    if (!['percentage', 'absolute', 'shipping'].includes(type)) throw httpError(400, 'Tipo de premio inválido');
+    if (type !== 'shipping' && !(Number(value) > 0)) throw httpError(400, 'Poné el valor del descuento');
+    if (type === 'percentage' && Number(value) > 100) throw httpError(400, 'El porcentaje no puede pasar de 100');
+    const { rows: [w] } = await pool.query(
+      `INSERT INTO rewards (store_id, title, cost_points, coupon_type, coupon_value, valid_days) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [s.id, String(title).trim().slice(0, 120), Math.round(Number(cost)), type, type === 'shipping' ? null : Number(value),
+       Math.min(365, Math.max(1, Number(validDays) || 30))]);
+    res.status(201).json({ id: w.id });
+  }));
+
+  r.post('/stores/:id/rewards/:rid/toggle', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const { rows: [w] } = await pool.query(
+      `UPDATE rewards SET active = NOT active WHERE id = $1 AND store_id = $2 RETURNING active`, [Number(req.params.rid), s.id]);
+    if (!w) throw httpError(404, 'Premio inexistente');
+    res.json(w);
+  }));
+
+  // Venta cargada a mano (por ejemplo, en el local): solo suma puntos de la tienda.
+  r.post('/stores/:id/sales', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const email = normalizarEmail(req.body.email);
+    const dni = normalizarDni(req.body.dni);
+    const monto = Number(req.body.amount);
+    if (!email && !dni) throw httpError(400, 'Poné el email o el DNI del cliente');
+    if (!(monto > 0)) throw httpError(400, 'Poné el monto');
+    const r2 = await recordSale(pool, s, { origin: 'manual', email, dni, total: monto, currency: 'ARS' });
+    res.status(201).json({ pendiente: !!r2.pending });
+  }));
+
+  // Logo, color de la tarjeta y cupón de bienvenida.
+  r.post('/stores/:id/settings', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const sets = []; const vals = [s.id];
+    if ('color' in req.body) {
+      if (req.body.color && !/^#[0-9a-f]{6}$/i.test(req.body.color)) throw httpError(400, 'Color inválido');
+      vals.push(req.body.color || null); sets.push(`color = $${vals.length}`);
+    }
+    if ('logo' in req.body) {
+      const logo = req.body.logo;
+      if (logo && (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo) || logo.length > MAX_LOGO)) {
+        throw httpError(400, 'El logo tiene que ser PNG, JPG o WebP de hasta 200 KB');
+      }
+      vals.push(logo || null); sets.push(`logo = $${vals.length}`);
+    }
+    if ('welcomePct' in req.body) {
+      const v = req.body.welcomePct;
+      const pct = v === null || v === '' ? null : Number(v);
+      if (pct !== null && !(pct >= 0 && pct <= 90)) throw httpError(400, 'El cupón de bienvenida va de 0 a 90%');
+      vals.push(pct || null); sets.push(`welcome_coupon_pct = $${vals.length}`);
+    }
+    if (sets.length) await pool.query(`UPDATE stores SET ${sets.join(', ')} WHERE id = $1`, vals);
+    res.json({ ok: true });
+  }));
+
+  return r;
+}
