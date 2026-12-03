@@ -475,7 +475,8 @@ function viewAuth() {
       ${err}
       <button class="btn pri" ${ui.busy ? 'disabled' : ''}>Entrar al panel</button>
     </form>
-    <p class="small muted">¿Primera vez? Instalá ZIGEME desde la tienda de aplicaciones de Tienda Nube y entrá desde <b>Mis aplicaciones</b> en el admin de tu tienda. Ahí podés crear tu email y clave para entrar directo.</p>`;
+    <a class="btn" href="/tiendanube/install" style="text-decoration:none;text-align:center">Entrar con mi Tienda Nube</a>
+    <p class="small muted">¿Todavía no tenés email y clave? Tocá <b>Entrar con mi Tienda Nube</b>: te pide entrar a tu admin de Tienda Nube y te trae al panel. Después, en la pestaña <b>Tienda</b>, creás tu email y clave para entrar directo.</p>`;
   else box = `
     ${roleTabs()}
     <form class="stack" data-form="login">
