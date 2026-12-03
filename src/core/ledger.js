@@ -65,20 +65,23 @@ export async function recordSale(pool, store, sale) {
   const { puntosMarca, puntosZigeme } = puntosDeVenta({ monto, origen: sale.origin });
   return tx(pool, async (client) => {
     const personId = await findPerson(client, sale);
+    const { rows: [prog] } = await client.query(
+      `SELECT min_amount FROM stamp_programs WHERE store_id = $1 AND active`, [store.id]);
+    const stamp = !!prog && monto > 0 && monto >= Number(prog.min_amount);
     const { rows } = await client.query(
       `INSERT INTO purchases (store_id, platform_order_id, origin, buyer_email, buyer_dni, person_id,
-                              amount, currency, brand_points, zigeme_points)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                              amount, currency, brand_points, zigeme_points, stamp)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        ON CONFLICT (store_id, platform_order_id) DO NOTHING
        RETURNING *`,
       [store.id, sale.orderId ?? null, sale.origin, sale.email, sale.dni, personId,
-       monto, sale.currency, puntosMarca, puntosZigeme],
+       monto, sale.currency, puntosMarca, puntosZigeme, stamp],
     );
     const purchase = rows[0];
     if (!purchase) return { duplicated: true };
     if (personId) await creditMovements(client, purchase, personId);
     if (sale.coupons?.length) {
-      for (const t of ['redemptions', 'welcome_coupons']) {
+      for (const t of ['redemptions', 'welcome_coupons', 'stamp_cards']) {
         await client.query(
           `UPDATE ${t} SET used_at = now(), used_purchase_id = $3
            WHERE store_id = $1 AND upper(coupon_code) = ANY($2) AND used_at IS NULL`,
@@ -194,6 +197,46 @@ export async function redeem(pool, adapterFor, { personId, rewardId, storeId }) 
         [personId, reward.store_id, reward.cost_points]);
     });
     throw httpError(502, 'La tienda no pudo crear el cupón. Te devolvimos los puntos.');
+  }
+}
+
+// Sellos disponibles de una persona en una tienda: compras con sello (no anuladas) menos los usados en tarjetas canjeadas.
+export async function stampCount(db, personId, storeId) {
+  const { rows: [r] } = await db.query(
+    `SELECT (SELECT COUNT(*) FROM purchases WHERE person_id = $1 AND store_id = $2 AND stamp AND status = 'credited')::int
+          - (SELECT COALESCE(SUM(stamps_used),0) FROM stamp_cards WHERE person_id = $1 AND store_id = $2 AND status <> 'failed')::int AS n`,
+    [personId, storeId]);
+  return Math.max(0, r.n);
+}
+
+// Tarjeta llena: gasta los sellos y crea en la tienda un cupón de uso único con el premio.
+export async function redeemStampCard(pool, adapterFor, { personId, storeId }) {
+  const prep = await tx(pool, async (client) => {
+    const { rows: [store] } = await client.query(`SELECT * FROM stores WHERE id = $1 AND status = 'active'`, [storeId]);
+    if (!store) throw httpError(400, 'La tienda no está activa');
+    const { rows: [prog] } = await client.query(`SELECT * FROM stamp_programs WHERE store_id = $1 AND active`, [storeId]);
+    if (!prog) throw httpError(404, 'Esta tienda no tiene tarjeta de sellos');
+    const { rows: [persona] } = await client.query(`SELECT email_verified FROM people WHERE id = $1`, [personId]);
+    if (!persona?.email_verified) throw httpError(403, 'Verificá tu email para canjear');
+    await client.query(`SELECT pg_advisory_xact_lock($1)`, [personId]);
+    if (await stampCount(client, personId, storeId) < prog.stamps_needed) throw httpError(400, 'Todavía no completaste la tarjeta');
+    const endDate = new Date(Date.now() + prog.valid_days * 86400000).toISOString().slice(0, 10);
+    const { rows: [card] } = await client.query(
+      `INSERT INTO stamp_cards (person_id, store_id, stamps_used, title, end_date) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [personId, storeId, prog.stamps_needed, prog.reward_title, endDate]);
+    return { store, prog, cardId: card.id, endDate };
+  });
+  const { store, prog, cardId, endDate } = prep;
+  const code = generarCodigoCupon('ZGMS');
+  try {
+    const c = await adapterFor(store.platform).createCoupon(storeForAdapter(store), {
+      code, type: prog.reward_type, value: prog.reward_value, endDate });
+    await pool.query(`UPDATE stamp_cards SET status='issued', coupon_code=$2, platform_coupon_id=$3 WHERE id=$1`,
+      [cardId, c.code || code, c.id]);
+    return { couponCode: c.code || code, endDate, title: prog.reward_title, storeUrl: store.url };
+  } catch (e) {
+    await pool.query(`UPDATE stamp_cards SET status='failed' WHERE id=$1`, [cardId]);
+    throw httpError(502, 'La tienda no pudo crear el cupón. Tus sellos siguen en la tarjeta.');
   }
 }
 

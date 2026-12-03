@@ -4,7 +4,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { hashPassword, checkPassword, sign, verify } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
-import { claimPendingPurchases, balances, redeem, welcomeCoupon, httpError } from '../core/ledger.js';
+import { claimPendingPurchases, balances, redeem, welcomeCoupon, redeemStampCard, httpError } from '../core/ledger.js';
 
 const TOKEN_TTL = 30 * 86400;
 const CODE_TTL_MIN = 15;
@@ -149,6 +149,10 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
               s.url, c.created_at, (c.created_at + interval '30 days')::date
        FROM welcome_coupons c JOIN stores s ON s.id = c.store_id
        WHERE c.person_id = $1
+       UNION ALL
+       SELECT 'sellos', k.coupon_code, k.title || ' (tarjeta de sellos)', k.store_id, s.name, s.url, k.created_at, k.end_date
+       FROM stamp_cards k JOIN stores s ON s.id = k.store_id
+       WHERE k.person_id = $1 AND k.status = 'issued'
        ORDER BY date DESC`, [personId]);
     res.json({ cupones: rows });
   }));
@@ -156,14 +160,33 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
   // Tiendas adheridas (directorio) con su cupón de bienvenida.
   r.get('/stores', wrap(async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT id, name, url, color, logo, platform, welcome_coupon_pct::float AS "welcomePct" FROM stores
-       WHERE status = 'active' ORDER BY name`);
+      `SELECT s.id, s.name, s.url, s.color, s.logo, s.platform, s.welcome_coupon_pct::float AS "welcomePct",
+              CASE WHEN sp.active THEN json_build_object('minAmount', sp.min_amount::float, 'needed', sp.stamps_needed, 'title', sp.reward_title) END AS sellos
+       FROM stores s LEFT JOIN stamp_programs sp ON sp.store_id = s.id
+       WHERE s.status = 'active' ORDER BY s.name`);
     res.json({ tiendas: rows });
   }));
 
   r.post('/stores/:id/welcome-coupon', wrap(async (req, res) => {
     const personId = auth(req);
     res.status(201).json(await welcomeCoupon(pool, adapterFor, { personId, storeId: Number(req.params.id) }));
+  }));
+
+  // Sellos de la persona en cada tienda con tarjeta activa.
+  r.get('/me/stamps', wrap(async (req, res) => {
+    const personId = auth(req);
+    const { rows } = await pool.query(
+      `SELECT sp.store_id AS "storeId", sp.stamps_needed AS needed,
+              GREATEST(0, (SELECT COUNT(*) FROM purchases p WHERE p.person_id = $1 AND p.store_id = sp.store_id AND p.stamp AND p.status = 'credited')
+                        - (SELECT COALESCE(SUM(stamps_used),0) FROM stamp_cards k WHERE k.person_id = $1 AND k.store_id = sp.store_id AND k.status <> 'failed'))::int AS have
+       FROM stamp_programs sp JOIN stores s ON s.id = sp.store_id AND s.status = 'active'
+       WHERE sp.active`, [personId]);
+    res.json({ sellos: rows });
+  }));
+
+  r.post('/stores/:id/stamp-card', wrap(async (req, res) => {
+    const personId = auth(req);
+    res.status(201).json(await redeemStampCard(pool, adapterFor, { personId, storeId: Number(req.params.id) }));
   }));
 
   r.get('/rewards', wrap(async (req, res) => {
