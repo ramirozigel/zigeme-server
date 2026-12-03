@@ -12,6 +12,10 @@ export function loadConfig() {
     databaseUrl: required('DATABASE_URL'),
     sessionSecret: required('SESSION_SECRET'),
     contactEmail: required('CONTACT_EMAIL'),
+    email: {
+      apiKey: process.env.RESEND_API_KEY || null,
+      from: process.env.EMAIL_FROM || 'ZIGEME <onboarding@resend.dev>',
+    },
     tiendanube: {
       appId: required('TIENDANUBE_APP_ID'),
       clientSecret: required('TIENDANUBE_CLIENT_SECRET'),

@@ -145,6 +145,9 @@ export async function redeem(pool, adapterFor, { personId, rewardId, storeId }) 
       `SELECT * FROM stores WHERE id = $1 AND status = 'active'`, [targetStoreId]);
     if (!store) throw httpError(400, 'La tienda no está activa');
 
+    const { rows: [persona] } = await client.query(`SELECT email_verified FROM people WHERE id = $1`, [personId]);
+    if (!persona?.email_verified) throw httpError(403, 'Verificá tu email para canjear');
+
     // Bloqueo por persona para que dos canjes simultáneos no gasten los mismos puntos.
     await client.query(`SELECT pg_advisory_xact_lock($1)`, [personId]);
     const { rows: [{ saldo }] } = await client.query(
@@ -190,4 +193,34 @@ export function httpError(status, message) {
   const e = new Error(message);
   e.status = status;
   return e;
+}
+
+// Cupón de bienvenida: % para socios que todavía no compraron en esa tienda. Uno por persona y tienda.
+export async function welcomeCoupon(pool, adapterFor, { personId, storeId }) {
+  const { rows: [ya] } = await pool.query(
+    `SELECT coupon_code, pct FROM welcome_coupons WHERE person_id = $1 AND store_id = $2`, [personId, storeId]);
+  if (ya) return { couponCode: ya.coupon_code, pct: Number(ya.pct), existing: true };
+  const { rows: [p] } = await pool.query(`SELECT email_verified FROM people WHERE id = $1`, [personId]);
+  if (!p?.email_verified) throw httpError(403, 'Verificá tu email para pedir el cupón');
+  const { rows: [store] } = await pool.query(
+    `SELECT * FROM stores WHERE id = $1 AND status = 'active' AND welcome_coupon_pct > 0`, [storeId]);
+  if (!store) throw httpError(404, 'Esta tienda no tiene cupón de bienvenida');
+  const { rows: [compro] } = await pool.query(
+    `SELECT 1 FROM purchases WHERE store_id = $1 AND person_id = $2 LIMIT 1`, [storeId, personId]);
+  if (compro) throw httpError(400, 'El cupón de bienvenida es para tu primera compra en esta tienda');
+  const code = generarCodigoCupon('ZGMB');
+  const adapter = adapterFor(store.platform);
+  let c;
+  try {
+    c = await adapter.createCoupon(storeForAdapter(store), {
+      code, type: 'percentage', value: store.welcome_coupon_pct,
+      endDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10), firstPurchase: true });
+  } catch (e) {
+    throw httpError(502, 'La tienda no pudo crear el cupón. Probá más tarde.');
+  }
+  await pool.query(
+    `INSERT INTO welcome_coupons (person_id, store_id, coupon_code, platform_coupon_id, pct) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (person_id, store_id) DO NOTHING`,
+    [personId, storeId, c.code || code, c.id, store.welcome_coupon_pct]);
+  return { couponCode: c.code || code, pct: Number(store.welcome_coupon_pct) };
 }

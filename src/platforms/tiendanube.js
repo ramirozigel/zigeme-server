@@ -91,8 +91,9 @@ export function createTiendanube({ appId, clientSecret, apiVersion, userAgent, f
     },
 
     // Cupón de uso único (max_uses: 1). El código es aleatorio y no adivinable.
-    async createCoupon(store, { code, type, value, endDate }) {
+    async createCoupon(store, { code, type, value, endDate, firstPurchase = false }) {
       const body = { code, type, max_uses: 1, combines_with_other_discounts: false };
+      if (firstPurchase) body.first_consumer_purchase = true;
       if (type !== 'shipping') body.value = Number(value).toFixed(2);
       if (endDate) body.end_date = endDate;
       const c = await api(store, 'POST', '/coupons', body);
