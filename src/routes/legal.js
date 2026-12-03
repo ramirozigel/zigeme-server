@@ -1,0 +1,55 @@
+// Política de privacidad y términos. BORRADOR: revisar con un abogado antes de abrir a clientes reales.
+import express from 'express';
+
+const page = (title, body) => `<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · ZIGEME</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<style>:root{--ink:#22264b;--bg:#fff;--sun:#ffcf3f}@media (prefers-color-scheme:dark){:root{--ink:#f4f3ee;--bg:#12142b}}
+body{margin:0;font-family:Rubik,system-ui,sans-serif;color:var(--ink);background:var(--bg);line-height:1.6}
+header{background:var(--sun);color:#22264b;padding:16px 20px;font-weight:800;font-size:22px}
+main{max-width:760px;margin:0 auto;padding:20px 16px 60px}h1{font-size:1.7rem}h2{font-size:1.15rem;margin-top:1.6em}
+.nota{background:#fff4cc;color:#22264b;border-radius:10px;padding:10px 14px;font-size:.9rem}a{color:inherit}</style></head>
+<body><header>ZIGEME</header><main><h1>${title}</h1>${body}</main></body></html>`;
+
+export function legalRoutes() {
+  const r = express.Router();
+  const contacto = () => process.env.CONTACT_EMAIL || 'contacto@zigeme.com';
+
+  r.get('/privacidad', (req, res) => res.send(page('Política de privacidad', `
+<p class="nota">Versión preliminar del 3 de diciembre de 2026.</p>
+<h2>Quién es responsable de tus datos</h2>
+<p>ZIGEME es un programa de fidelización que funciona en tiendas online adheridas. Para consultas sobre tus datos escribinos a <a href="mailto:${contacto()}">${contacto()}</a>.</p>
+<h2>Qué datos guardamos</h2>
+<ul><li>Los que cargás al registrarte: nombre, DNI, email, fecha de nacimiento y clave (guardada cifrada).</li>
+<li>Los de tus compras en tiendas adheridas que nos envía cada tienda: email y DNI del comprador, monto, fecha y número de orden.</li>
+<li>Tus puntos, canjes y cupones.</li></ul>
+<h2>Para qué los usamos</h2>
+<ul><li>Asociar tus compras a tu cuenta y calcular tus puntos.</li>
+<li>Crear los cupones que canjeás en cada tienda.</li>
+<li>Verificar que seas mayor de 18 años y darte beneficios por tu cumpleaños.</li>
+<li>Avisarte sobre tu cuenta, por ejemplo con el código para verificar tu email.</li></ul>
+<h2>Con quién los compartimos</h2>
+<p>Cada tienda adherida ve las compras que hiciste en ella y los puntos y cupones de esa tienda. No vendemos tus datos ni los compartimos con otras tiendas. Usamos proveedores para alojar el servicio y enviar emails, que solo los tratan para prestarnos ese servicio.</p>
+<h2>Cuánto tiempo los guardamos</h2>
+<p>Mientras tengas tu cuenta. Si la borrás, eliminamos tus datos personales, salvo lo que la ley nos obligue a conservar. Si una tienda deja de usar ZIGEME o te pide borrar tus datos, eliminamos los datos de compra que recibimos de ella.</p>
+<h2>Tus derechos</h2>
+<p>Podés pedir acceder, corregir o borrar tus datos escribiendo a <a href="mailto:${contacto()}">${contacto()}</a>. Te respondemos dentro de los plazos de la Ley 25.326 de Protección de Datos Personales. La Agencia de Acceso a la Información Pública, órgano de control de la Ley 25.326, atiende las denuncias y reclamos por incumplimiento de las normas de protección de datos personales.</p>`)));
+
+  r.get('/terminos', (req, res) => res.send(page('Términos y condiciones', `
+<p class="nota">Versión preliminar del 3 de diciembre de 2026.</p>
+<h2>Qué es ZIGEME</h2>
+<p>ZIGEME es un programa de puntos gratuito para clientes de las tiendas adheridas. Para usarlo tenés que ser mayor de 18 años y registrarte con tus datos reales.</p>
+<h2>Cómo sumás puntos</h2>
+<ul><li>Sumás 1 punto cada $ 1.000 gastados en una tienda adherida, sin contar el envío.</li>
+<li>Las compras online suman puntos de la tienda y puntos ZIGEME. Las compras que la tienda carga a mano suman solo puntos de la tienda.</li>
+<li>Si una compra se cancela o se devuelve, se descuentan los puntos que generó.</li>
+<li>Las compras hechas antes de registrarte con el mismo email o DNI se suman cuando verificás tu email.</li></ul>
+<h2>Canjes y cupones</h2>
+<ul><li>Cada tienda define sus premios y cuántos puntos cuestan.</li>
+<li>Al canjear se descuentan los puntos y se crea un cupón de uso único en la tienda, con fecha de vencimiento.</li>
+<li>Los puntos y cupones no se pueden cambiar por dinero ni transferir a otra persona.</li></ul>
+<h2>Cambios y baja</h2>
+<p>Podemos cambiar estas condiciones avisándote antes. Podés darte de baja cuando quieras escribiendo a <a href="mailto:${contacto()}">${contacto()}</a>. Si una tienda deja ZIGEME, sus puntos y premios dejan de estar disponibles.</p>`)));
+
+  return r;
+}

@@ -104,3 +104,29 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   error        TEXT,
   received_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- v2: app de cliente
+ALTER TABLE people ADD COLUMN IF NOT EXISTS name TEXT;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS color TEXT;
+
+-- Códigos para verificar el email (se guarda el hash, no el código).
+CREATE TABLE IF NOT EXISTS email_codes (
+  id          BIGSERIAL PRIMARY KEY,
+  person_id   BIGINT NOT NULL REFERENCES people(id),
+  code_hash   TEXT NOT NULL,
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  used_at     TIMESTAMPTZ
+);
+
+-- Cupón de bienvenida: uno por persona y tienda.
+CREATE TABLE IF NOT EXISTS welcome_coupons (
+  id                 BIGSERIAL PRIMARY KEY,
+  person_id          BIGINT NOT NULL REFERENCES people(id),
+  store_id           BIGINT NOT NULL REFERENCES stores(id),
+  coupon_code        TEXT NOT NULL,
+  platform_coupon_id TEXT,
+  pct                NUMERIC(5,2) NOT NULL,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (person_id, store_id)
+);

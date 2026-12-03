@@ -8,6 +8,8 @@ Servidor Node.js + Postgres que conecta ZIGEME con las tiendas.
 - **Canjes**: descuenta puntos y crea en la tienda un cupón de **uso único** (`max_uses: 1`) con vencimiento. Si la tienda rechaza el cupón, devuelve los puntos.
 - **Cancelaciones**: `order/cancelled` descuenta los puntos de esa venta.
 - **Privacidad (obligatorio para homologar)**: `store/redact`, `customers/redact` y `customers/data_request`.
+- **App de cliente** (`/app`, formato celular, estilo billetera soleada): registro con verificación de email, puntos por marca y ZIGEME, tarjetas, tiendas adheridas, cupón de bienvenida, canjes y cupones.
+- **Privacidad y términos** (`/privacidad`, `/terminos`): borradores a revisar con un abogado.
 - **Panel del comercio** (`/panel`): últimas ventas, carga manual, premios y cupón de bienvenida.
 - **API de la billetera** (`/api`): registro de persona (DNI, email, clave, nacimiento, +18), login, saldos, tiendas adheridas, premios y canje.
 
@@ -40,8 +42,12 @@ Pruebas: `npm test`. La prueba de punta a punta necesita un Postgres: `TEST_DATA
 - `src/routes/`: instalación y webhooks, API de la billetera y panel.
 - `src/schema.sql`: tablas (se crean solas al arrancar).
 
+## Emails
+Sin `RESEND_API_KEY` el servidor queda en **modo prueba**: el código de verificación se muestra en pantalla. Para enviar emails de verdad, crear una cuenta en [Resend](https://resend.com), verificar el dominio y cargar `RESEND_API_KEY` y `EMAIL_FROM` en Render.
+
 ## Pendiente antes de producción
-- Verificar el email de la persona con un código antes de pasarle los puntos pendientes.
+- Configurar el envío de emails (ver arriba).
+- Revisar privacidad y términos con un abogado.
 - Responder `customers/data_request` (hoy queda registrado y se contesta a mano).
 - Probar contra una tienda real: header de autenticación, firma de webhooks y campo `shipping_cost_customer`.
 - Sorteos, puntos por cumpleaños, tarjetas de Wallet y la billetera conectada a esta API.

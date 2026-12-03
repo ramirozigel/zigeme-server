@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffcf3f">
+<title>ZIGEME</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: "billetera soleada". Bloque amarillo con el saldo arriba, listas simples abajo; el panel de la tienda usa la misma paleta con navegación lateral. */
+:root {
+  --bg: #f7f7fb; --surface: #ffffff; --sunk: #f0f1f7; --ink: #22264b; --muted: #74789a; --line: #e6e8f1;
+  --sun: #ffcf3f; --sun-soft: #fff4cc; --sun-ink: #22264b;
+  --accent: #22264b; --accent-ink: #ffffff; --accent-soft: #fff4cc;
+  --pop: #e0553a; --pop-soft: #ffe9e2; --pop-ink: #c2412a;
+  --ok: #1f8a4c; --warn: #b5650a; --bad: #d12f2f;
+  --f-display: "Rubik", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Rubik", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "Rubik", system-ui, sans-serif;
+  --f-code: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --r: 18px; --frame: #15172e;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12142b; --surface: #1b1e3d; --sunk: #161936; --ink: #f4f3ee; --muted: #a3a6c4; --line: #2b2f55;
+  --sun: #ffcf3f; --sun-soft: #2f2c3a; --sun-ink: #22264b;
+  --accent: #ffcf3f; --accent-ink: #22264b; --accent-soft: #2f2f50;
+  --pop: #ff8a6b; --pop-soft: #3a2236; --pop-ink: #ffb4a0;
+  --ok: #5fd08f; --warn: #f2b056; --bad: #ff7a7a; --frame: #34396a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12142b; --surface: #1b1e3d; --sunk: #161936; --ink: #f4f3ee; --muted: #a3a6c4; --line: #2b2f55;
+  --sun: #ffcf3f; --sun-soft: #2f2c3a; --sun-ink: #22264b;
+  --accent: #ffcf3f; --accent-ink: #22264b; --accent-soft: #2f2f50;
+  --pop: #ff8a6b; --pop-soft: #3a2236; --pop-ink: #ffb4a0;
+  --ok: #5fd08f; --warn: #f2b056; --bad: #ff7a7a; --frame: #34396a; color-scheme: dark }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5 }
+h1, h2, h3 { font-family: var(--f-display); line-height: 1.15; margin: 0; text-wrap: balance; letter-spacing: -0.02em }
+h1 { font-size: 1.9rem; font-weight: 800 } h2 { font-size: 1.35rem; font-weight: 700 } h3 { font-size: 1.05rem; font-weight: 700 }
+p { margin: 0 }
+.muted { color: var(--muted) } .small { font-size: 0.85rem } .mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+button, input, select { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+
+/* Barra superior */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface) }
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line) }
+.top-in { display: flex; align-items: center; gap: 12px; padding-block: 10px; flex-wrap: wrap; max-width: 1200px; margin: 0 auto }
+.logo { font-family: var(--f-display); font-weight: 800; font-size: 1.35rem; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px }
+.logo-dot { width: 26px; height: 26px; border-radius: 50%; background: var(--sun); display: grid; place-items: center; color: var(--sun-ink); font-size: 0.75rem; font-weight: 800 }
+.tag-proto { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; background: var(--sun-soft); color: var(--ink); padding: 2px 8px; border-radius: 99px }
+.top-sp { flex: 1 }
+.who { font-size: 0.85rem; color: var(--muted) }
+
+/* Botones y campos */
+.btn { border: 1px solid var(--line); background: var(--surface); padding: 9px 16px; border-radius: 99px; font-weight: 500; font-size: 0.9rem }
+.btn:hover { border-color: var(--accent) }
+.btn.pri { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }
+.btn.pri:hover { filter: brightness(1.08) }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted) }
+.btn.ghost:hover { color: var(--ink) }
+.btn.danger { color: var(--bad) }
+.btn:disabled { opacity: 0.45; cursor: not-allowed }
+.btn.sm { padding: 6px 12px; font-size: 0.8rem }
+label.f { display: grid; gap: 4px; font-size: 0.85rem; font-weight: 600; min-width: 0 }
+label.f span.h { font-weight: 400; color: var(--muted); font-size: 0.8rem }
+input, select { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; width: 100%; min-width: 0 }
+input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end }
+.row > * { flex: 1 1 160px }
+.row > .btn { flex: 0 0 auto }
+.err { color: var(--bad); font-size: 0.85rem }
+
+/* Superficies */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; display: grid; gap: 12px; min-width: 0 }
+.stack { display: grid; gap: 16px }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)) }
+.kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px }
+.kpi b { display: block; font-family: var(--f-mono); font-weight: 800; letter-spacing: -0.02em; font-size: 1.6rem; font-variant-numeric: tabular-nums }
+.kpi span { font-size: 0.8rem; color: var(--muted) }
+.eyebrow { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted) }
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: 0.75rem; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: var(--sunk); color: var(--muted); white-space: nowrap }
+.chip.tn { background: var(--sun-soft); color: var(--ink) }
+.chip.sh { background: var(--pop-soft); color: var(--pop-ink) }
+.chip.ok { color: var(--ok) } .chip.warn { color: var(--warn) }
+.pts { font-weight: 700; color: var(--pop-ink); background: var(--pop-soft); padding: 2px 10px; border-radius: 99px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface) }
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap }
+th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; background: var(--sunk) }
+tr:last-child td { border-bottom: 0 }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--f-mono) }
+.plus { color: var(--ok) } .minus { color: var(--bad) }
+.note { background: var(--sun-soft); color: var(--ink); border-radius: 8px; padding: 10px 12px; font-size: 0.85rem }
+.note b { font-weight: 700 }
+
+/* Panel de tienda */
+.shell { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; max-width: 1200px; margin: 0 auto; padding-block: 22px 60px }
+.side { display: grid; gap: 4px; align-content: start; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 72px) }
+.side button { text-align: left; border: 0; background: transparent; padding: 9px 14px; border-radius: 99px; font-weight: 500; color: var(--muted) }
+.side button:hover { background: var(--sunk); color: var(--ink) }
+.side button.on { background: var(--sun); color: var(--sun-ink); font-weight: 700 }
+.switcher { display: grid; gap: 6px; margin-bottom: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line) }
+.main { display: grid; gap: 20px; align-content: start; min-width: 0 }
+.head { display: flex; gap: 12px; align-items: end; justify-content: space-between; flex-wrap: wrap }
+@media (max-width: 780px) {
+  .shell { grid-template-columns: minmax(0, 1fr); gap: 14px }
+  .side { position: static; display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+  .side button { white-space: nowrap; padding: 6px 11px; border: 1px solid var(--line) }
+  .switcher { flex: 1 1 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-bottom: 4px; padding-bottom: 10px }
+  .switcher .btn { border: 1px solid var(--line) }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .kpi b { font-size: 1.2rem }
+}
+
+/* Lista de items (canjes, niveles, sorteos) */
+.item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line) }
+.item:last-child { border-bottom: 0 }
+.ico { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: var(--sun-soft); font-weight: 800; font-size: 0.78rem; color: var(--ink) }
+.list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r) }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: end }
+@media (max-width: 520px) { .item { grid-template-columns: auto minmax(0, 1fr) } .item .acts { grid-column: 1 / -1; justify-content: start } }
+
+/* Acceso */
+.auth { max-width: 980px; margin: 0 auto; padding-block: 36px 60px; display: grid; gap: 28px; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start }
+.auth-intro { display: grid; gap: 14px; padding-top: 8px }
+.auth-intro { background: var(--sun); color: var(--sun-ink); border-radius: 28px; padding: 28px }
+.auth-intro h1 { font-size: clamp(2rem, 5vw, 2.8rem); font-weight: 800 }
+.auth-intro .eyebrow, .auth-intro p.muted, .auth-intro ul { color: rgb(34 38 75 / 0.75) }
+.auth-intro ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--muted) }
+.tabs { display: flex; gap: 4px; background: var(--sunk); border-radius: 99px; padding: 4px }
+.tabs button { flex: 1; border: 0; background: transparent; padding: 9px; border-radius: 99px; font-weight: 500; color: var(--muted) }
+.tabs button.on { background: var(--accent); color: var(--accent-ink); font-weight: 700 }
+.steps { display: flex; gap: 8px; font-size: 0.8rem; color: var(--muted); flex-wrap: wrap }
+.steps span.on { color: var(--ink); font-weight: 700; background: var(--sun); padding: 0 8px; border-radius: 99px }
+.plat { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px }
+.plat button { min-width: 0; overflow-wrap: anywhere }
+.plat button { border: 1.5px solid var(--line); background: var(--surface); border-radius: 10px; padding: 14px; text-align: left; display: grid; gap: 2px }
+.plat button.on { border-color: var(--sun); background: var(--sun-soft) }
+.plat b { font-family: var(--f-display); font-size: 1.05rem }
+.oauth { border: 2px dashed var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 12px }
+.oauth ul { margin: 0; padding-left: 18px; display: grid; gap: 4px }
+@media (max-width: 780px) { .auth { grid-template-columns: minmax(0, 1fr); padding-block: 20px 40px } }
+
+/* Cliente */
+.buyer { max-width: 980px; margin: 0 auto; padding-block: 22px 60px; display: grid; gap: 22px }
+.hero-b { margin-top: -22px }
+.brand { cursor: pointer; text-align: left; font: inherit; color: inherit }
+.brand:hover { border-color: var(--accent) }
+.brand-top { display: flex; align-items: center; gap: 10px }
+.mono-av.img { background: #fff !important; padding: 4px; border: 1px solid var(--line) }
+.mono-av.img img { width: 100%; height: 100%; object-fit: contain; display: block }
+.wlogo { height: 36px; max-width: 120px; background: #fff; border-radius: 10px; padding: 4px 8px; display: grid; place-items: center }
+.wlogo img { max-height: 100%; max-width: 100%; display: block }
+.logo-prev { width: 120px; height: 120px; border-radius: 20px; border: 1px dashed var(--line); display: grid; place-items: center; background: #fff; overflow: hidden }
+.logo-prev img { max-width: 90%; max-height: 90%; object-fit: contain }
+.mono-av { width: 44px; height: 44px; border-radius: 14px; flex: 0 0 auto; display: grid; place-items: center; color: #fff; font-family: var(--f-display); font-weight: 800 }
+.bal { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1 }
+.bal small { font-size: 1rem; font-weight: 500; letter-spacing: 0 }
+.bar { height: 8px; background: var(--sunk); border-radius: 99px; overflow: hidden }
+.bar i { display: block; height: 100%; background: var(--sun); border-radius: 99px }
+.hero-b { background: var(--sun); color: var(--sun-ink); border-radius: 0 0 28px 28px; padding: 26px 22px; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
+@media (max-width: 680px) { .hero-b { grid-template-columns: minmax(0, 1fr) } }
+.reward { display: grid; gap: 8px; align-content: space-between }
+.reward .cost { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+.code { font-family: var(--f-code); font-weight: 700; background: var(--sunk); padding: 3px 8px; border-radius: 6px; letter-spacing: 0.04em }
+
+/* Billetera: bloque amarillo y listas */
+.sunhero { background: var(--sun); color: var(--sun-ink); border-radius: 0 0 28px 28px; padding: 22px 22px 26px; display: grid; gap: 14px; margin-top: -22px }
+.sunhero .bal small, .hero-b .small, .hero-b .muted { color: rgb(34 38 75 / 0.72) }
+.hero-b .bar, .sunhero .bar { background: rgb(34 38 75 / 0.14) } .hero-b .bar i, .sunhero .bar i { background: #22264b }
+.hero-b .chip { background: rgb(34 38 75 / 0.1); color: #22264b }
+.hero-b input { background: #fff; color: #22264b; border-color: transparent }
+.hero-b .btn { background: #22264b; color: #fff; border-color: #22264b }
+.sunhero .row > *, .screen .sunhero .row > * { flex: 0 0 auto } .sunhero .row > .top-sp, .screen .sunhero .row > .top-sp { flex: 1 }
+.quick { display: flex; gap: 8px; flex-wrap: wrap }
+.quick button { border: 0; border-radius: 99px; padding: 9px 14px; font-weight: 500; background: rgb(34 38 75 / 0.1); color: #22264b }
+.quick button.main { background: #22264b; color: #fff }
+.sec { font-size: 0.78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 4px }
+.li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 4px; border: 0; border-bottom: 1px solid var(--line); background: transparent; width: 100%; text-align: left; font: inherit; color: inherit }
+button.li { cursor: pointer } button.li:hover { background: var(--sunk) }
+.li b { font-weight: 500; display: block } .li span.s { font-size: 0.82rem; color: var(--muted) }
+.li strong { font-weight: 700; font-size: 1.1rem; font-variant-numeric: tabular-nums }
+.ej { display: inline-block; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; background: var(--sunk); color: var(--muted); padding: 2px 8px; border-radius: 99px; vertical-align: middle; margin-left: 6px }
+.promo { background: var(--pop-soft); border-radius: 18px; padding: 14px 16px; display: grid; gap: 4px }
+.promo .k { color: var(--pop); font-weight: 700; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em }
+.home { display: grid; gap: 10px }
+@media (min-width: 820px) { .home-cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 28px; align-items: start } }
+
+/* Formato app: teléfono en compu, pantalla completa en celular */
+.stage { display: flex; gap: 48px; justify-content: center; align-items: flex-start; max-width: 1100px; margin: 0 auto; padding-block: 28px 40px }
+.aside { flex: 0 1 360px; display: grid; gap: 14px; position: sticky; top: 28px }
+.aside h1 { font-size: 1.7rem } .aside .acts { justify-content: start }
+.aside ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--muted); font-size: 0.9rem }
+.device { position: relative; flex: 0 0 auto; width: 392px; height: 832px; border: 11px solid var(--frame); border-radius: 52px; overflow: hidden; background: var(--bg); box-shadow: 0 24px 60px rgb(21 23 46 / 0.25) }
+.screen { height: 100%; display: flex; flex-direction: column; overflow: hidden }
+.view::-webkit-scrollbar { display: none }
+.status { display: flex; justify-content: space-between; padding: 12px 28px 6px; font-weight: 700; font-size: 0.8rem; flex: 0 0 auto }
+.status.sunny { background: var(--sun); color: #22264b }
+.view { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 28px; scroll-padding: 64px 0 24px }
+.appbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; position: sticky; top: 0; z-index: 4; background: var(--bg) }
+.appbar h2 { flex: 1; font-size: 1.15rem }
+.appbar .iconbtn { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--sunk); display: grid; place-items: center; font-weight: 700 }
+.avatar { width: 36px; height: 36px; border-radius: 50%; background: #22264b; color: var(--sun); display: grid; place-items: center; font-size: 0.78rem; font-weight: 700; border: 0 }
+.tabbar { position: relative; z-index: 4; display: flex; background: var(--surface); border-top: 1px solid var(--line); padding: 8px 4px 16px; flex: 0 0 auto }
+.tabbar button { flex: 1; border: 0; background: none; display: grid; justify-items: center; gap: 3px; font-size: 0.7rem; color: var(--muted); padding: 2px 0 }
+.tabbar button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.tabbar button.on { color: var(--ink); font-weight: 700 }
+.tabbar button.on svg { stroke-width: 2.3 }
+.tabbar button.on .pip { background: var(--sun) }
+.pip { width: 36px; height: 4px; border-radius: 99px; background: transparent; margin-bottom: 2px }
+.screen .wrap { padding-left: 16px; padding-right: 16px }
+.screen .shell, .screen .buyer, .screen .auth { grid-template-columns: minmax(0, 1fr); padding-block: 4px 28px; gap: 18px; max-width: none }
+.screen .side { display: none }
+.screen .sunhero { margin: -4px -16px 0; border-radius: 0 0 28px 28px; padding-top: 6px }
+.screen h1 { font-size: 1.6rem }
+.screen .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) } .screen .kpi b { font-size: 1.25rem }
+.screen .grid { grid-template-columns: minmax(0, 1fr) }
+.screen .item { grid-template-columns: auto minmax(0, 1fr) } .screen .item .acts { grid-column: 1 / -1; justify-content: start }
+.screen .item[style] { grid-template-columns: auto minmax(0, 1fr) !important }
+.screen .row > * { flex-basis: 140px }
+.screen .auth-intro { margin: -4px -16px 0; border-radius: 0 0 28px 28px; padding: 14px 22px 28px; gap: 12px }
+.screen .auth-intro .logo { margin-bottom: 10px }
+.screen .home-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px }
+
+/* Tarjetas para la wallet */
+.wcard { position: relative; border-radius: 20px; padding: 18px; display: grid; gap: 12px; min-height: 200px; overflow: hidden; box-shadow: 0 10px 24px rgb(21 23 46 / 0.18) }
+.wcard::after { content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px; border-radius: 50%; background: rgb(255 255 255 / 0.12) }
+.wcard .wtop { display: flex; align-items: center; gap: 10px; position: relative; z-index: 1 }
+.wcard .wlbl { white-space: nowrap }
+.wcard .wname { font-weight: 800; font-size: 1.1rem; letter-spacing: -0.01em; flex: 1 }
+.wcard .wlbl { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.75; font-weight: 700 }
+.wcard .wbig { font-size: 2.2rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1 }
+.wcard .wbig small { font-size: 0.9rem; font-weight: 500; letter-spacing: 0 }
+.wcard .wfoot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; position: relative; z-index: 1 }
+.wcard .qr { width: 74px; height: 74px; background: #fff; border-radius: 10px; padding: 6px }
+.wcard .qr svg { width: 100%; height: 100%; display: block }
+.wcard .wben { font-size: 0.85rem; font-weight: 500; line-height: 1.3 }
+.wbtns { display: flex; gap: 8px; flex-wrap: wrap }
+.wbtn { flex: 1 1 130px; min-width: 0; border: 0; border-radius: 12px; background: #000; color: #fff; padding: 8px 12px; font-size: 0.95rem; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: left; line-height: 1.1; white-space: nowrap }
+.wbtn small { display: block; font-size: 0.66rem; font-weight: 400; opacity: 0.85 }
+.wbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8 }
+.wbtn.added { background: var(--sunk); color: var(--ink); cursor: default }
+.pass { border-radius: 18px; overflow: hidden; box-shadow: 0 10px 30px rgb(0 0 0 / 0.25) }
+
+@media (max-width: 560px) {
+  .stage { display: block; padding: 0 }
+  .aside { position: static; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px)); background: var(--surface); border-bottom: 1px solid var(--line) }
+  .aside .desc { display: none }
+  .device { width: 100%; height: auto; border: 0; border-radius: 0; box-shadow: none; overflow: visible }
+  .screen { height: auto; overflow: visible; min-height: 100vh }
+  .view { overflow: visible; padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)) }
+  .status { display: none }
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px) }
+  .appbar { top: env(safe-area-inset-top, 0px) }
+  .screen .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+  .device .ov, .device .toast { position: fixed }
+}
+
+/* Capas */
+.toast { position: absolute; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: #22264b; color: #fff; border-left: 4px solid var(--sun); padding: 10px 16px; border-radius: 10px; font-size: 0.9rem; z-index: 30; max-width: calc(100% - 32px); box-shadow: 0 6px 20px rgb(0 0 0 / 0.2) }
+.ov { position: absolute; inset: 0; background: rgb(0 0 0 / 0.45); z-index: 20; display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)) }
+.modal { background: var(--surface); border-radius: 14px; padding: 22px; max-width: 620px; width: 100%; max-height: 85vh; overflow: auto; display: grid; gap: 12px }
+.modal ol { margin: 0; padding-left: 20px; display: grid; gap: 8px }
+@media (prefers-reduced-motion: no-preference) { .toast { animation: up 0.2s ease-out } @keyframes up { from { transform: translate(-50%, 8px); opacity: 0 } } }
+</style>
+<style>
+/* Agregados de la app real */
+.wnote { font-size: 0.8rem; color: var(--muted) }
+.cupon-big { font-family: var(--f-code); font-size: 1.5rem; font-weight: 700; letter-spacing: 0.06em; text-align: center; padding: 14px; border: 2px dashed var(--ink); border-radius: 14px }
+.loading { padding: 40px 16px; text-align: center; color: var(--muted) }
+a.lnk { color: var(--ink) }
+@media (max-width: 560px) { .aside { display: none } }
+</style>
+</head>
+<body>
+<div id="app"><p class="loading">Cargando…</p></div>
+<script>
+'use strict';
+/* ZIGEME · app de cliente conectada al servidor real (/api). Diseño: prototipo "La billetera soleada". */
+const API = '/api';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ars = n => '$ ' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+const nf = n => Math.round(Number(n) || 0).toLocaleString('es-AR');
+const fdate = d => d ? new Date(String(d).length === 10 ? d + 'T12:00' : d).toLocaleDateString('es-AR') : '–';
+const fdni = d => String(d || '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const COLORS = ['#b4532a', '#1f4e8c', '#2f7d4a', '#a3367a', '#6d5bd0', '#c2412a'];
+const colorOf = s => s.color || COLORS[(Number(s.id) || 0) % COLORS.length];
+const host = u => { try { return new URL(u).host } catch (e) { return u || '' } };
+
+const IC = {
+  home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+  card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>',
+  store: '<path d="M4 9l1.5-5h13L20 9M4 9h16v11H4zM4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M10 20v-5h4v5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+};
+const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
+
+/* ---------- Estado ---------- */
+let token = null; try { token = localStorage.getItem('zg_token') } catch (e) {}
+let ui = { authTab: 'login', screen: null, tab: 'inicio', brandId: null, err: '', testCode: null, busy: false };
+let D = null; // datos de la persona: { me, saldos, stores, rewards, coupons, activity }
+
+async function api(path, opts = {}) {
+  const r = await fetch(API + path, { ...opts, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) } });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && token) { logout(); throw new Error('Tu sesión venció. Entrá de nuevo.') }
+  if (!r.ok) throw new Error(d.error || 'Algo salió mal. Probá de nuevo.');
+  return d;
+}
+function setToken(t) { token = t; try { t ? localStorage.setItem('zg_token', t) : localStorage.removeItem('zg_token') } catch (e) {} }
+function logout() { setToken(null); D = null; ui = { ...ui, screen: null, tab: 'inicio', brandId: null, err: '' }; render() }
+
+async function loadAll() {
+  const me = await api('/me');
+  if (!me.emailVerified) { D = { me }; ui.screen = 'verify'; return }
+  const [p, s, r, c, a] = await Promise.all([api('/me/points'), api('/stores'), api('/rewards'), api('/me/coupons'), api('/me/activity')]);
+  const num = v => v === null || v === undefined ? null : Number(v); // Postgres devuelve los ids como texto
+  D = { me,
+    saldos: p.saldos.map(x => ({ ...x, store_id: num(x.store_id) })),
+    stores: s.tiendas.map(x => ({ ...x, id: num(x.id) })),
+    rewards: r.premios.map(x => ({ ...x, id: num(x.id), store_id: num(x.store_id), coupon_value: num(x.coupon_value) })),
+    coupons: c.cupones.map(x => ({ ...x, storeId: num(x.storeId) })),
+    activity: a.movimientos.map(x => ({ ...x, storeId: num(x.storeId), amount: num(x.amount) })) };
+  ui.screen = null;
+}
+const zigemePts = () => (D.saldos.find(x => x.store_id === null) || {}).points || 0;
+const ptsIn = id => (D.saldos.find(x => x.store_id === id) || {}).points || 0;
+const myStores = () => D.stores.filter(s => D.saldos.some(x => x.store_id === s.id));
+const storeById = id => D.stores.find(s => s.id === id);
+
+/* ---------- Piezas ---------- */
+function toast(msg) { const l = document.getElementById('layer'); if (!l) return; l.querySelector('.toast')?.remove(); l.insertAdjacentHTML('beforeend', `<div class="toast" role="status">${msg}</div>`); setTimeout(() => l.querySelector('.toast')?.remove(), 3800) }
+function modal(html) { document.getElementById('layer').innerHTML = `<div class="ov" data-act="closeModal"><div class="modal" role="dialog" aria-modal="true" data-stop>${html}</div></div>` }
+function closeModal() { document.getElementById('layer').innerHTML = '' }
+function appbar(title, back) { return `<header class="appbar">${back ? `<button class="iconbtn" data-act="${back}" aria-label="Volver">‹</button>` : ''}<h2>${title}</h2></header>` }
+function av(s) { return `<span class="mono-av" style="background:${colorOf(s)}">${esc((s.name || '?')[0])}</span>` }
+function siteBtn(s) {
+  if (!s.url) return '';
+  return `<a class="btn sm" href="${esc(s.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:var(--ink);display:inline-flex;gap:6px;align-items:center">Ir a ${esc(host(s.url))} <svg viewBox="0 0 24 24" aria-hidden="true" style="width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>`;
+}
+function qrSvg(seed, color = '#22264b') {
+  let h = 0; for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const rnd = () => (h = (h * 1103515245 + 12345) >>> 0) / 4294967296;
+  const n = 21, cells = [];
+  const inF = (x, y) => [[0, 0], [14, 0], [0, 14]].some(([fx, fy]) => x >= fx && x < fx + 7 && y >= fy && y < fy + 7);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!inF(x, y) && rnd() > 0.52) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+  const f = [[0, 0], [14, 0], [0, 14]].map(([x, y]) => `<rect x="${x}" y="${y}" width="7" height="7"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3"/>`).join('');
+  return `<svg viewBox="0 0 21 21" fill="${color}" shape-rendering="crispEdges">${cells.join('')}${f}</svg>`;
+}
+function walletCard(key) {
+  let d;
+  if (key === 'zigeme') {
+    const brands = myStores(); const total = brands.reduce((a, s) => a + ptsIn(s.id), 0);
+    d = { bg: 'var(--sun)', fg: '#22264b', logo: '<span class="logo-dot" style="background:#22264b;color:#ffcf3f">Z</span>', name: 'ZIGEME', lbl: 'Tarjeta de socio', big: nf(zigemePts()), unit: 'pts ZIGEME',
+      ben: `Más ${nf(total)} pts en tus ${brands.length} marca${brands.length === 1 ? '' : 's'}.<br><span style="opacity:.75">Socio ${fdni(D.me.dni)}</span>` };
+  } else {
+    const s = storeById(key), pts = ptsIn(key);
+    const rw = D.rewards.filter(r => r.store_id === key);
+    const avail = rw.filter(r => r.cost_points <= pts).sort((a, z) => z.cost_points - a.cost_points)[0];
+    const next = rw.filter(r => r.cost_points > pts).sort((a, z) => a.cost_points - z.cost_points)[0];
+    d = { bg: colorOf(s), fg: '#fff', logo: `<span class="mono-av" style="background:rgb(255 255 255 / .2);width:36px;height:36px;border-radius:11px">${esc(s.name[0])}</span>`, name: esc(s.name), lbl: 'Tarjeta de la marca', big: nf(pts), unit: 'pts',
+      ben: avail ? `<span class="wlbl" style="display:block">Descuento disponible</span>${esc(avail.title)}` : next ? `<span class="wlbl" style="display:block">Próximo descuento</span>${esc(next.title)} · faltan ${nf(next.cost_points - pts)} pts` : 'Sumá puntos con cada compra' };
+  }
+  return `<div class="wcard" style="background:${d.bg};color:${d.fg}">
+    <div class="wtop">${d.logo}<span class="wname">${d.name}</span><span class="wlbl">${d.lbl}</span></div>
+    <div style="position:relative;z-index:1"><div class="wbig">${d.big} <small>${d.unit}</small></div></div>
+    <div class="wfoot"><div class="wben">${d.ben}</div><div class="qr">${qrSvg(String(D.me.dni) + key)}</div></div>
+  </div>`;
+}
+const rewardLabel = r => r.coupon_type === 'percentage' ? `${nf(r.coupon_value)}% de descuento` : r.coupon_type === 'absolute' ? `${ars(r.coupon_value)} de descuento` : 'Envío gratis';
+const reasonLabel = m => ({ purchase: m.origin === 'manual' ? 'Compra en el local' : 'Compra online', reversal: 'Compra anulada', redemption: 'Canje', redemption_refund: 'Devolución de canje', birthday: 'Cumpleaños', welcome: 'Bienvenida' }[m.reason] || m.reason);
+function couponsTable(list) {
+  if (!list.length) return '<p class="muted small">Todavía no tenés cupones.</p>';
+  return `<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Beneficio</th><th>Vence</th></tr></thead><tbody>${list.map(k => `<tr><td><button class="code" style="border:0;cursor:pointer" data-act="copy" data-v="${esc(k.code)}" title="Copiar">${esc(k.code)}</button></td><td>${esc(k.title)}<br><span class="small muted">${esc(k.storeName)}</span></td><td class="mono">${fdate(k.endDate)}</td></tr>`).join('')}</tbody></table></div><p class="small muted">Tocá el código para copiarlo. Cada cupón vale una sola vez.</p>`;
+}
+function activityTable(list) {
+  if (!list.length) return '<p class="muted small">Todavía no hay movimientos.</p>';
+  return `<div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Puntos</th></tr></thead><tbody>${list.map(m => `<tr><td class="mono">${fdate(m.date)}</td><td>${reasonLabel(m)}${m.amount ? ` · ${ars(m.amount)}` : ''}${m.storeId === null ? '<br><span class="small muted">Puntos ZIGEME</span>' : ''}</td><td class="num ${m.points >= 0 ? 'plus' : 'minus'}">${m.points > 0 ? '+' : ''}${nf(m.points)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function themePicker() {
+  let t = 'auto'; try { t = localStorage.getItem('zigeme-theme') || 'auto' } catch (e) {}
+  return `<div class="card"><h3>Apariencia</h3>
+    <div class="tabs" role="radiogroup" aria-label="Apariencia">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([k, l]) => `<button role="radio" aria-checked="${t === k}" class="${t === k ? 'on' : ''}" data-act="setTheme" data-v="${k}">${l}</button>`).join('')}</div>
+    <p class="small muted">Automático sigue la configuración del celular.</p></div>`;
+}
+function applyTheme(t) { const el = document.documentElement; t === 'auto' ? el.removeAttribute('data-theme') : el.setAttribute('data-theme', t) }
+
+/* ---------- Pantallas ---------- */
+function viewAuth() {
+  const err = ui.err ? `<p class="err">${esc(ui.err)}</p>` : '';
+  let box;
+  if (ui.authTab === 'signup') box = `
+    <h2>Creá tu cuenta</h2>
+    <p class="muted small">Con tu DNI y tu email juntamos los puntos que sumás en cada tienda adherida.</p>
+    <form class="stack" data-form="signup">
+      <label class="f">DNI <span class="h">7 u 8 números, sin puntos</span><input name="dni" inputmode="numeric" required autocomplete="off"></label>
+      <label class="f">Nombre y apellido<input name="name" required autocomplete="name"></label>
+      <label class="f">Fecha de nacimiento <span class="h">Tenés que ser mayor de 18</span><input name="birthDate" type="date" required></label>
+      <label class="f">Email <span class="h">Usá el mismo con el que comprás</span><input name="email" type="email" required autocomplete="email"></label>
+      <label class="f">Clave <span class="h">Mínimo 8 caracteres</span><input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+      <label class="small" style="display:flex;gap:8px;align-items:start"><input name="acceptsPrivacy" type="checkbox" required style="width:auto;margin-top:3px"><span>Acepto la <a class="lnk" href="/privacidad" target="_blank">política de privacidad</a> y los <a class="lnk" href="/terminos" target="_blank">términos</a>. ZIGEME guarda mi DNI, email y fecha de nacimiento para asociar mis compras en las tiendas adheridas (Ley 25.326).</span></label>
+      ${err}
+      <div class="row"><button type="button" class="btn ghost" data-act="authTab" data-v="login">Ya tengo cuenta</button><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Crear cuenta</button></div>
+    </form>`;
+  else box = `
+    <form class="stack" data-form="login">
+      <label class="f">DNI o email<input name="id" required autocomplete="username"></label>
+      <label class="f">Clave<input name="password" type="password" required autocomplete="current-password"></label>
+      ${err}
+      <button class="btn pri" ${ui.busy ? 'disabled' : ''}>Ver mis puntos</button>
+    </form>
+    <p class="small muted">¿Primera vez? <button class="btn sm" data-act="authTab" data-v="signup">Crear cuenta con DNI</button></p>`;
+  return `<main class="auth wrap">
+    ${ui.authTab === 'signup' ? appbar('Crear cuenta', 'backLogin') : `<section class="auth-intro">
+      <div class="logo" style="color:#22264b;font-size:3rem;gap:12px;letter-spacing:-0.01em;line-height:1"><span class="logo-dot" style="background:#22264b;color:#ffcf3f;width:52px;height:52px;font-size:1.5rem">Z</span>ZIGEME</div>
+      <h1>Una tarjeta, todas tus marcas.</h1>
+      <p class="muted" style="font-size:1.05rem">Sumá puntos en cada marca adherida y canjealos por descuentos.</p>
+    </section>`}
+    <section class="${ui.authTab === 'signup' ? 'stack' : 'card'}">${box}</section>
+  </main>`;
+}
+function viewVerify() {
+  return `<main class="auth wrap">${appbar('Verificar email', 'logout')}<section class="stack">
+    <h2>Verificá tu email</h2>
+    <p class="muted small">Te mandamos un código de 6 números a <b>${esc(D.me.email)}</b>. Cuando lo confirmes, se acreditan los puntos que tenías pendientes en las tiendas adheridas.</p>
+    ${ui.testCode ? `<p class="note small"><b>Modo prueba:</b> todavía no enviamos emails. Tu código es <span class="code">${esc(ui.testCode)}</span></p>` : ''}
+    <form class="stack" data-form="verify">
+      <label class="f">Código<input name="code" inputmode="numeric" maxlength="6" required autocomplete="one-time-code"></label>
+      ${ui.err ? `<p class="err">${esc(ui.err)}</p>` : ''}
+      <div class="row"><button type="button" class="btn ghost" data-act="resend">Mandar otro código</button><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Verificar y entrar</button></div>
+    </form></section></main>`;
+}
+function viewHome() {
+  const brands = myStores(); const total = brands.reduce((a, s) => a + ptsIn(s.id), 0);
+  const first = (D.me.name || '').split(' ')[0];
+  const ini = (D.me.name || D.me.email).split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase();
+  return `<main class="buyer wrap">
+    <section class="sunhero">
+      <div class="row"><span class="logo" style="color:#22264b">ZIGEME</span><span class="top-sp"></span><button class="avatar" data-act="tab" data-v="cuenta">${esc(ini)}</button></div>
+      <p style="font-weight:500">Hola${first ? ' ' + esc(first) : ''}, tus puntos</p>
+      <div class="bal">${nf(total)} <small>pts en ${brands.length} marca${brands.length === 1 ? '' : 's'}</small></div>
+      <p class="small" style="font-weight:500;margin-top:-6px">+ ${nf(zigemePts())} pts ZIGEME de compras online</p>
+      <div class="quick"><button class="main" data-act="tab" data-v="tarjetas">Mis tarjetas</button><button data-act="tab" data-v="tiendas">Tiendas</button></div>
+    </section>
+    <div class="home-cols">
+      <section class="home">
+        <div class="sec">Tus marcas</div>
+        ${brands.map(s => `<button class="li" data-act="openBrand" data-v="${s.id}">${av(s)}<div><b>${esc(s.name)}</b><span class="s">${D.rewards.filter(r => r.store_id === s.id).length} premios para canjear</span></div><strong>${nf(ptsIn(s.id))}</strong></button>`).join('') || '<p class="muted small">Todavía no sumaste en ninguna marca.</p>'}
+        <button class="li" data-act="tab" data-v="tiendas" style="border:0"><span class="mono-av" style="background:var(--sunk);color:var(--ink)">+</span><div><b>Sumá en más marcas</b><span class="s">Comprá con ${esc(D.me.email)} en cualquier tienda adherida</span></div><strong></strong></button>
+      </section>
+      <section class="home">
+        <div class="sec">Mis cupones</div>
+        ${couponsTable(D.coupons.slice(0, 5))}
+      </section>
+    </div>
+  </main>`;
+}
+function viewBrand(s) {
+  const pts = ptsIn(s.id);
+  const bought = D.saldos.some(x => x.store_id === s.id);
+  const rw = D.rewards.filter(r => r.store_id === s.id);
+  const mine = D.coupons.filter(k => k.storeId === s.id);
+  const welcome = mine.find(k => k.kind === 'bienvenida');
+  return `${appbar(esc(s.name), 'closeBrand')}<main class="buyer wrap">
+    <section class="stack" style="gap:10px">${walletCard(s.id)}</section>
+    <section class="card">
+      ${!bought && s.welcomePct ? `<div class="promo" style="background:var(--sun-soft)"><span class="k" style="color:var(--ink)">Cupón de bienvenida para socios ZIGEME</span><span style="font-weight:500">${nf(s.welcomePct)}% off en tu primera compra en ${esc(s.name)}</span>
+        ${welcome ? `<div class="row" style="align-items:center;flex-wrap:nowrap"><span class="code" style="flex:1 1 auto">${esc(welcome.code)}</span><button class="btn sm pri" style="flex:0 0 auto" data-act="copy" data-v="${esc(welcome.code)}">Copiar</button></div>` : `<div><button class="btn sm pri" data-act="welcome" data-v="${s.id}" ${ui.busy ? 'disabled' : ''}>Pedir mi cupón</button></div>`}
+        <span class="small muted">Vale una vez, en tu primera compra.</span></div>` : ''}
+      <p class="small">Sumás 1 punto cada ${ars(1000)} en ${esc(s.name)}. Las compras online también suman puntos ZIGEME.</p>
+      <div>${siteBtn(s)}</div>
+    </section>
+    <section class="stack"><div class="sec">Canjeá tus puntos</div><div class="grid">
+      ${rw.map(r => `<div class="card reward">
+        <div><span class="eyebrow">${rewardLabel(r)}</span><h3>${esc(r.title)}</h3><span class="small muted">Cupón de uso único · vence a los ${r.valid_days} días</span></div>
+        <div class="cost"><span class="pts">${nf(r.cost_points)} pts</span><button class="btn sm pri" data-act="redeem" data-v="${r.id}" ${pts >= r.cost_points && !ui.busy ? '' : 'disabled'}>${pts >= r.cost_points ? 'Canjear' : `Faltan ${nf(r.cost_points - pts)}`}</button></div>
+      </div>`).join('') || '<p class="muted small">Esta marca todavía no cargó premios.</p>'}
+    </div></section>
+    <section class="stack"><div class="sec">Mis cupones en ${esc(s.name)}</div>${couponsTable(mine)}</section>
+    <section class="stack"><div class="sec">Mis movimientos</div>${activityTable(D.activity.filter(m => m.storeId === s.id))}</section>
+  </main>`;
+}
+function viewCards() {
+  return `${appbar('Tarjetas')}<main class="buyer wrap">
+    <p class="muted small">Tus tarjetas de socio. Mostralas al pagar en el local.</p>
+    <section class="stack" style="gap:10px">${walletCard('zigeme')}</section>
+    ${myStores().map(s => `<section class="stack" style="gap:10px">${walletCard(s.id)}</section>`).join('')}
+    <p class="wnote">Muy pronto vas a poder guardarlas en Apple Wallet y Google Wallet.</p>
+  </main>`;
+}
+function viewStores() {
+  return `${appbar('Tiendas adheridas')}<main class="buyer wrap">
+    <div class="stack" style="gap:4px"><span class="eyebrow">${D.stores.length} marca${D.stores.length === 1 ? '' : 's'} en la red</span><p class="muted">Comprá en cualquiera de estas tiendas con tu email y sumás puntos en esa marca y puntos ZIGEME.</p></div>
+    <div class="grid">${D.stores.map(s => { const bought = D.saldos.some(x => x.store_id === s.id);
+      return `<div class="card">
+        <div class="brand-top">${av(s)}<div><h3>${esc(s.name)}</h3><span class="small muted">${esc(host(s.url))}</span></div></div>
+        <div class="acts" style="justify-content:start"><span class="chip">1 pt cada ${ars(1000)}</span>${s.welcomePct && !bought ? `<span class="chip sh">${nf(s.welcomePct)}% de bienvenida</span>` : ''}<span class="chip">${D.rewards.filter(r => r.store_id === s.id).length} premios</span></div>
+        <div>${siteBtn(s)}</div>
+        <div class="cost reward">${bought ? `<span class="pts">${nf(ptsIn(s.id))} pts</span>` : '<span class="small muted">Todavía no sumás acá</span>'}<button class="btn sm ${bought ? '' : 'pri'}" data-act="openBrand" data-v="${s.id}">${bought ? 'Ver mis puntos' : 'Ver beneficios'}</button></div>
+      </div>` }).join('') || '<p class="muted">Todavía no hay tiendas adheridas.</p>'}</div>
+  </main>`;
+}
+function viewAccount() {
+  return `${appbar('Mi cuenta')}<main class="buyer wrap">
+    <div class="card"><div class="tbl-wrap"><table><tbody>
+      <tr><th>Nombre</th><td>${esc(D.me.name || '–')}</td></tr><tr><th>DNI</th><td class="mono">${fdni(D.me.dni)}</td></tr><tr><th>Email</th><td>${esc(D.me.email)}</td></tr><tr><th>Nacimiento</th><td>${fdate(D.me.birthDate)}</td></tr><tr><th>Marcas donde sumás</th><td>${myStores().length}</td></tr>
+    </tbody></table></div></div>
+    <section class="stack"><div class="sec">Todos mis cupones</div>${couponsTable(D.coupons)}</section>
+    <section class="stack"><div class="sec">Todos mis movimientos</div>${activityTable(D.activity)}</section>
+    ${themePicker()}
+    <p class="small muted"><a class="lnk" href="/privacidad" target="_blank">Privacidad</a> · <a class="lnk" href="/terminos" target="_blank">Términos</a></p>
+    <button class="btn danger" data-act="logout">Salir</button>
+  </main>`;
+}
+function tabbar() {
+  const t = ui.brandId ? 'inicio' : ui.tab;
+  return `<nav class="tabbar" aria-label="Secciones">${[['inicio', 'Inicio', 'home'], ['tarjetas', 'Tarjetas', 'card'], ['tiendas', 'Tiendas', 'store'], ['cuenta', 'Cuenta', 'user']].map(([k, l, i]) => `<button class="${t === k ? 'on' : ''}" data-act="tab" data-v="${k}"><span class="pip"></span>${svg(i)}${l}</button>`).join('')}</nav>`;
+}
+
+function render() {
+  let view, tabs = '', sunny = false;
+  if (!token || !D) { view = viewAuth(); sunny = ui.authTab !== 'signup' }
+  else if (ui.screen === 'verify') view = viewVerify();
+  else {
+    tabs = tabbar();
+    if (ui.brandId && storeById(ui.brandId)) view = viewBrand(storeById(ui.brandId));
+    else if (ui.tab === 'tarjetas') view = viewCards();
+    else if (ui.tab === 'tiendas') view = viewStores();
+    else if (ui.tab === 'cuenta') view = viewAccount();
+    else { view = viewHome(); sunny = true }
+  }
+  document.getElementById('app').innerHTML = `
+  <div class="stage">
+    <aside class="aside"><div class="desc stack" style="gap:10px">
+      <div class="logo"><span class="logo-dot">Z</span>ZIGEME</div>
+      <h1>Una tarjeta, todas tus marcas.</h1>
+      <p class="muted">Sumá puntos en cada tienda adherida y canjealos por cupones de descuento. Abrí esta página en el celular para usarla como app.</p>
+    </div></aside>
+    <div class="device"><div class="screen" id="screen">
+      <div class="status ${sunny ? 'sunny' : ''}"><span></span><span></span></div>
+      <div class="view" id="view">${view}</div>
+      ${tabs}
+    </div><div id="layer"></div></div>
+  </div>`;
+}
+function toTop() { const v = document.getElementById('view'); if (v) v.scrollTop = 0; scrollTo(0, 0) }
+
+/* ---------- Acciones ---------- */
+async function run(fn) {
+  ui.busy = true; ui.err = ''; let msg = null;
+  try { await fn() } catch (e) { ui.err = e.message; if (token && D && !ui.screen) msg = e.message }
+  ui.busy = false; render();
+  if (msg) toast(esc(msg));
+}
+const acts = {
+  closeModal, logout,
+  authTab(v) { ui.authTab = v; ui.err = ''; render() },
+  backLogin() { ui.authTab = 'login'; ui.err = ''; render() },
+  tab(v) { ui.tab = v; ui.brandId = null; render(); toTop() },
+  openBrand(v) { ui.brandId = Number(v); render(); toTop() },
+  closeBrand() { ui.brandId = null; render(); toTop() },
+  setTheme(v) { try { localStorage.setItem('zigeme-theme', v) } catch (e) {} applyTheme(v); render() },
+  copy(v) { const done = () => toast(`Código ${esc(v)} copiado`); try { navigator.clipboard.writeText(v).then(done, () => toast(`Copiá el código: ${esc(v)}`)) } catch (e) { toast(`Copiá el código: ${esc(v)}`) } },
+  resend() { run(async () => { const d = await api('/people/resend', { method: 'POST' }); ui.testCode = d.testCode || null; toast('Te mandamos un código nuevo') }) },
+  welcome(v) { run(async () => { const d = await api(`/stores/${v}/welcome-coupon`, { method: 'POST' }); await loadAll(); setTimeout(() => toast(`Tu cupón: ${esc(d.couponCode)}`), 0) }) },
+  redeem(v) {
+    const r = D.rewards.find(x => x.id === Number(v)); const s = storeById(r.store_id);
+    modal(`<h2>¿Canjear ${nf(r.cost_points)} pts?</h2><p>${esc(r.title)} en ${esc(s?.name || 'ZIGEME')}. Se crea un cupón de uso único en la tienda.</p>
+      <div class="row"><button class="btn ghost" data-act="closeModal">Cancelar</button><button class="btn pri" data-act="redeemOk" data-v="${r.id}">Canjear</button></div>`);
+  },
+  async redeemOk(v) {
+    closeModal(); let d = null;
+    await run(async () => { d = await api('/redemptions', { method: 'POST', body: JSON.stringify({ rewardId: Number(v) }) }); await loadAll() });
+    if (d) modal(`<span class="eyebrow">Canje listo</span><h2>Tu cupón</h2><div class="cupon-big">${esc(d.couponCode)}</div>
+        <p class="small muted">Usalo en el checkout de la tienda. Vale una sola vez y vence el ${fdate(d.endDate)}.</p>
+        <div class="row"><button class="btn" data-act="copy" data-v="${esc(d.couponCode)}">Copiar</button>${d.storeUrl ? `<a class="btn pri" href="${esc(d.storeUrl)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Ir a la tienda</a>` : ''}<button class="btn ghost" data-act="closeModal">Listo</button></div>`);
+  },
+};
+const forms = {
+  async login(f) { const d = await api('/sessions', { method: 'POST', body: JSON.stringify({ id: f.id.value, password: f.password.value }) }); setToken(d.token); await loadAll() },
+  async signup(f) {
+    const body = { dni: f.dni.value, name: f.name.value, birthDate: f.birthDate.value, email: f.email.value, password: f.password.value, acceptsPrivacy: f.acceptsPrivacy.checked };
+    const d = await api('/people', { method: 'POST', body: JSON.stringify(body) }); setToken(d.token); ui.testCode = d.testCode || null; await loadAll();
+  },
+  async verify(f) {
+    const d = await api('/people/verify', { method: 'POST', body: JSON.stringify({ code: f.code.value }) });
+    ui.testCode = null; await loadAll();
+    setTimeout(() => toast(d.comprasRecuperadas ? `¡Listo! Sumamos ${d.comprasRecuperadas} compra${d.comprasRecuperadas > 1 ? 's' : ''} que tenías pendientes` : '¡Listo! Tu email quedó verificado'), 0);
+  },
+};
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-stop]') && !e.target.closest('[data-act]')) return;
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  if (el.classList.contains('ov') && e.target !== el) return;
+  const fn = acts[el.dataset.act]; if (fn) { e.preventDefault(); fn(el.dataset.v) }
+});
+document.addEventListener('submit', e => {
+  const f = e.target.closest('[data-form]'); if (!f) return;
+  e.preventDefault(); const fn = forms[f.dataset.form]; if (fn) run(() => fn(f));
+});
+
+(async () => {
+  try { const t = localStorage.getItem('zigeme-theme'); if (t) applyTheme(t) } catch (e) {}
+  if (token) { try { await loadAll() } catch (e) { setToken(null); D = null } }
+  render();
+})();
+</script>
+</body>
+</html>

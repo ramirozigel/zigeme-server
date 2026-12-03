@@ -1,15 +1,36 @@
 // API para la app de personas (la billetera ZIGEME).
+// Todas las respuestas son JSON. Autenticación: header "Authorization: Bearer <token>".
 import express from 'express';
+import crypto from 'node:crypto';
 import { hashPassword, checkPassword, sign, verify } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
-import { claimPendingPurchases, balances, redeem, httpError } from '../core/ledger.js';
+import { claimPendingPurchases, balances, redeem, welcomeCoupon, httpError } from '../core/ledger.js';
 
-export function apiRoutes({ pool, config, adapterFor }) {
+const TOKEN_TTL = 30 * 86400;
+const CODE_TTL_MIN = 15;
+const hashCode = (code) => crypto.createHash('sha256').update(String(code)).digest('hex');
+
+export function apiRoutes({ pool, config, adapterFor, mailer }) {
   const r = express.Router();
+
+  // CORS: la app de cliente puede estar publicada en otro dominio (ALLOWED_ORIGINS, separados por coma).
+  const allowed = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  r.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowed.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    }
+    if (req.method === 'OPTIONS') return res.status(204).end();
+    next();
+  });
   r.use(express.json());
 
   const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
     if (e.code === '23505') return res.status(409).json({ error: 'Ese email o DNI ya tiene una cuenta' });
+    if (!e.status) console.error(e);
     res.status(e.status || 500).json({ error: e.status ? e.message : 'Error inesperado' });
   });
 
@@ -20,51 +41,135 @@ export function apiRoutes({ pool, config, adapterFor }) {
     return data.personId;
   }
 
-  // Registro de persona: DNI, email, clave y fecha de nacimiento obligatorios. Mayores de 18.
+  async function sendCode(personId, email) {
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    await pool.query(`UPDATE email_codes SET used_at = now() WHERE person_id = $1 AND used_at IS NULL`, [personId]);
+    await pool.query(
+      `INSERT INTO email_codes (person_id, code_hash, expires_at) VALUES ($1,$2, now() + ($3 || ' minutes')::interval)`,
+      [personId, hashCode(code), String(CODE_TTL_MIN)]);
+    return mailer.sendCode(email, code); // en modo prueba devuelve { testCode }
+  }
+
+  // Registro: DNI, email, nombre, clave y fecha de nacimiento. Mayores de 18. Luego se verifica el email.
   r.post('/people', wrap(async (req, res) => {
     const email = normalizarEmail(req.body.email);
     const dni = normalizarDni(req.body.dni);
+    const name = String(req.body.name || '').trim().slice(0, 80) || null;
     const { password, birthDate, acceptsPrivacy } = req.body;
     if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw httpError(400, 'Email inválido');
     if (!dni) throw httpError(400, 'DNI inválido');
     if (!password || password.length < 8) throw httpError(400, 'La clave debe tener al menos 8 caracteres');
     const nac = new Date(birthDate);
-    if (isNaN(nac)) throw httpError(400, 'Fecha de nacimiento inválida');
-    const edad = (Date.now() - nac.getTime()) / (365.25 * 86400000);
-    if (edad < 18) throw httpError(400, 'Tenés que ser mayor de 18 años');
-    if (!acceptsPrivacy) throw httpError(400, 'Tenés que aceptar la política de privacidad');
+    if (!birthDate || isNaN(nac)) throw httpError(400, 'Fecha de nacimiento inválida');
+    if ((Date.now() - nac.getTime()) / (365.25 * 86400000) < 18) throw httpError(400, 'Tenés que ser mayor de 18 años');
+    if (!acceptsPrivacy) throw httpError(400, 'Tenés que aceptar la política de privacidad y los términos');
 
     const { rows: [p] } = await pool.query(
-      `INSERT INTO people (email, dni, password_hash, birth_date) VALUES ($1,$2,$3,$4) RETURNING id`,
-      [email, dni, await hashPassword(password), birthDate]);
-    // TODO: verificar el email con un código antes de pasar los puntos pendientes.
-    const claimed = await claimPendingPurchases(pool, p.id, { email, dni });
-    res.status(201).json({ token: sign(config.sessionSecret, { personId: p.id }, 30 * 86400), comprasRecuperadas: claimed });
+      `INSERT INTO people (email, dni, name, password_hash, birth_date) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [email, dni, name, await hashPassword(password), birthDate]);
+    const sent = await sendCode(p.id, email);
+    res.status(201).json({ token: sign(config.sessionSecret, { personId: p.id }, TOKEN_TTL), emailVerified: false, ...sent });
   }));
 
-  r.post('/sessions', wrap(async (req, res) => {
-    const email = normalizarEmail(req.body.email);
-    const { rows: [p] } = await pool.query(`SELECT id, password_hash FROM people WHERE email = $1`, [email]);
-    if (!p || !(await checkPassword(req.body.password || '', p.password_hash))) {
-      throw httpError(401, 'Email o clave incorrectos');
+  // Verificación del email. Recién acá se acreditan los puntos pendientes.
+  r.post('/people/verify', wrap(async (req, res) => {
+    const personId = auth(req);
+    const { rows: [c] } = await pool.query(
+      `SELECT * FROM email_codes WHERE person_id = $1 AND used_at IS NULL AND expires_at > now()
+       ORDER BY id DESC LIMIT 1`, [personId]);
+    if (!c) throw httpError(400, 'El código venció. Pedí uno nuevo.');
+    if (c.attempts >= 5) throw httpError(429, 'Demasiados intentos. Pedí un código nuevo.');
+    if (c.code_hash !== hashCode(String(req.body.code || '').trim())) {
+      await pool.query(`UPDATE email_codes SET attempts = attempts + 1 WHERE id = $1`, [c.id]);
+      throw httpError(400, 'Código incorrecto');
     }
-    res.json({ token: sign(config.sessionSecret, { personId: p.id }, 30 * 86400) });
+    await pool.query(`UPDATE email_codes SET used_at = now() WHERE id = $1`, [c.id]);
+    const { rows: [p] } = await pool.query(
+      `UPDATE people SET email_verified = true WHERE id = $1 RETURNING email, dni`, [personId]);
+    const claimed = await claimPendingPurchases(pool, personId, p);
+    res.json({ emailVerified: true, comprasRecuperadas: claimed });
+  }));
+
+  r.post('/people/resend', wrap(async (req, res) => {
+    const personId = auth(req);
+    const { rows: [p] } = await pool.query(`SELECT email, email_verified FROM people WHERE id = $1`, [personId]);
+    if (!p) throw httpError(401, 'Iniciá sesión');
+    if (p.email_verified) return res.json({ emailVerified: true });
+    res.json({ emailVerified: false, ...(await sendCode(personId, p.email)) });
+  }));
+
+  // Login con email o DNI.
+  r.post('/sessions', wrap(async (req, res) => {
+    const id = String(req.body.id || req.body.email || '').trim();
+    const email = id.includes('@') ? normalizarEmail(id) : null;
+    const dni = email ? null : normalizarDni(id);
+    const { rows: [p] } = await pool.query(
+      `SELECT id, password_hash, email_verified FROM people WHERE email = $1 OR dni = $2`, [email, dni]);
+    if (!p || !(await checkPassword(req.body.password || '', p.password_hash))) {
+      throw httpError(401, 'Datos o clave incorrectos');
+    }
+    res.json({ token: sign(config.sessionSecret, { personId: p.id }, TOKEN_TTL), emailVerified: p.email_verified });
+  }));
+
+  r.get('/me', wrap(async (req, res) => {
+    const { rows: [p] } = await pool.query(
+      `SELECT id, email, dni, name, to_char(birth_date, 'YYYY-MM-DD') AS "birthDate",
+              email_verified AS "emailVerified", created_at AS "createdAt"
+       FROM people WHERE id = $1`, [auth(req)]);
+    if (!p) throw httpError(401, 'Iniciá sesión');
+    res.json(p);
   }));
 
   r.get('/me/points', wrap(async (req, res) => {
     res.json({ saldos: await balances(pool, auth(req)) });
   }));
 
+  // Compras y movimientos de puntos de la persona.
+  r.get('/me/activity', wrap(async (req, res) => {
+    const { rows } = await pool.query(
+      `SELECT m.id, m.created_at AS date, m.points, m.reason, m.store_id AS "storeId", s.name AS "storeName",
+              p.amount, p.origin
+       FROM point_movements m
+       LEFT JOIN stores s ON s.id = m.store_id
+       LEFT JOIN purchases p ON p.id = m.purchase_id
+       WHERE m.person_id = $1 ORDER BY m.id DESC LIMIT 100`, [auth(req)]);
+    res.json({ movimientos: rows });
+  }));
+
+  // Cupones de la persona: los de canjes y los de bienvenida.
+  r.get('/me/coupons', wrap(async (req, res) => {
+    const personId = auth(req);
+    const { rows } = await pool.query(
+      `SELECT 'canje' AS kind, r.coupon_code AS code, w.title AS title, r.store_id AS "storeId", s.name AS "storeName",
+              s.url AS "storeUrl", r.created_at AS date, (r.created_at + (w.valid_days || ' days')::interval)::date AS "endDate"
+       FROM redemptions r JOIN rewards w ON w.id = r.reward_id JOIN stores s ON s.id = r.store_id
+       WHERE r.person_id = $1 AND r.status = 'issued'
+       UNION ALL
+       SELECT 'bienvenida', c.coupon_code, c.pct::int || '% off en tu primera compra', c.store_id, s.name,
+              s.url, c.created_at, (c.created_at + interval '30 days')::date
+       FROM welcome_coupons c JOIN stores s ON s.id = c.store_id
+       WHERE c.person_id = $1
+       ORDER BY date DESC`, [personId]);
+    res.json({ cupones: rows });
+  }));
+
   // Tiendas adheridas (directorio) con su cupón de bienvenida.
   r.get('/stores', wrap(async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT id, name, url, welcome_coupon_pct FROM stores WHERE status = 'active' ORDER BY name`);
+      `SELECT id, name, url, color, platform, welcome_coupon_pct::float AS "welcomePct" FROM stores
+       WHERE status = 'active' ORDER BY name`);
     res.json({ tiendas: rows });
+  }));
+
+  r.post('/stores/:id/welcome-coupon', wrap(async (req, res) => {
+    const personId = auth(req);
+    res.status(201).json(await welcomeCoupon(pool, adapterFor, { personId, storeId: Number(req.params.id) }));
   }));
 
   r.get('/rewards', wrap(async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT r.*, s.name AS store_name FROM rewards r LEFT JOIN stores s ON s.id = r.store_id
+      `SELECT r.id, r.store_id, r.title, r.cost_points, r.coupon_type, r.coupon_value, r.valid_days, s.name AS store_name
+       FROM rewards r LEFT JOIN stores s ON s.id = r.store_id
        WHERE r.active AND (r.store_id IS NULL OR s.status = 'active') ORDER BY r.cost_points`);
     res.json({ premios: rows });
   }));
