@@ -1,0 +1,133 @@
+// Instalación (OAuth) y webhooks de Tienda Nube.
+import express from 'express';
+import crypto from 'node:crypto';
+import { upsertStore, findStore, storeForAdapter, recordSale, reverseSale } from '../core/ledger.js';
+import { sign } from '../core/auth.js';
+
+export function tiendanubeRoutes({ pool, tn, config, log }) {
+  const r = express.Router();
+
+  // Link para instalar desde fuera de Tienda Nube (ej. nuestra web).
+  r.get('/tiendanube/install', (req, res) => {
+    const state = crypto.randomBytes(16).toString('hex');
+    res.redirect(tn.installUrl(state));
+  });
+
+  // "URL de redirección" configurada en el Portal de Partners. Tienda Nube vuelve acá con ?code=
+  // Sirve para la primera instalación, para reinstalar y para entrar al panel desde el admin.
+  r.get('/tiendanube/callback', async (req, res) => {
+    const { code } = req.query;
+    if (!code) return res.status(400).send('Falta el código de autorización de Tienda Nube.');
+    try {
+      const auth = await tn.exchangeCode(String(code));
+      let store = await upsertStore(pool, { platform: 'tiendanube', ...auth });
+      const adapterStore = storeForAdapter(store);
+      try {
+        const info = await tn.getStoreInfo(adapterStore);
+        const { rows } = await pool.query(
+          `UPDATE stores SET name = COALESCE($2, name), url = COALESCE($3, url) WHERE id = $1 RETURNING *`,
+          [store.id, info.name, info.url]);
+        store = rows[0];
+        if (!store.company_id) {
+          const { rows: [c] } = await pool.query(
+            `INSERT INTO companies (name, email) VALUES ($1,$2) RETURNING id`, [info.name, info.email]);
+          await pool.query(`UPDATE stores SET company_id = $2 WHERE id = $1`, [store.id, c.id]);
+        }
+      } catch (e) { log.warn('No se pudieron leer los datos de la tienda', e.message); }
+      await tn.registerWebhooks(adapterStore, config.appUrl);
+
+      const session = sign(config.sessionSecret, { storeId: store.id }, 8 * 3600);
+      res.setHeader('Set-Cookie',
+        `zg_panel=${encodeURIComponent(session)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`);
+      res.redirect('/panel');
+    } catch (e) {
+      log.error('Error en la instalación', e);
+      res.status(500).send('No pudimos completar la instalación. Probá de nuevo en unos minutos.');
+    }
+  });
+
+  // Webhooks de órdenes y de la app. Hay que responder 2xx en menos de 3 segundos,
+  // por eso se guarda el evento, se responde y se procesa después.
+  r.post('/webhooks/tiendanube', express.raw({ type: '*/*' }), async (req, res) => {
+    if (!tn.verifyWebhook(req.body, req.headers)) return res.status(401).end();
+    const payload = JSON.parse(req.body.toString('utf8'));
+    const { rows: [ev] } = await pool.query(
+      `INSERT INTO webhook_events (platform, event, store_ref, resource_id, payload)
+       VALUES ('tiendanube',$1,$2,$3,$4) RETURNING id`,
+      [payload.event, String(payload.store_id), payload.id != null ? String(payload.id) : null, payload]);
+    res.status(200).end();
+    processEvent(ev.id).catch((e) => log.error('Error procesando webhook', ev.id, e.message));
+  });
+
+  // Webhooks obligatorios de privacidad (se cargan como URLs en el Portal de Partners).
+  r.post('/webhooks/tiendanube/store-redact', express.raw({ type: '*/*' }), privacy('store/redact'));
+  r.post('/webhooks/tiendanube/customers-redact', express.raw({ type: '*/*' }), privacy('customers/redact'));
+  r.post('/webhooks/tiendanube/customers-data-request', express.raw({ type: '*/*' }), privacy('customers/data_request'));
+
+  function privacy(event) {
+    return async (req, res) => {
+      if (!tn.verifyWebhook(req.body, req.headers)) return res.status(401).end();
+      const p = JSON.parse(req.body.toString('utf8'));
+      await pool.query(
+        `INSERT INTO webhook_events (platform, event, store_ref, payload) VALUES ('tiendanube',$1,$2,$3)`,
+        [event, String(p.store_id), p]);
+      const store = await findStore(pool, 'tiendanube', p.store_id);
+      if (store && event === 'store/redact') {
+        // Borra los datos de compradores de esa tienda y el token. Los puntos ya ganados por
+        // personas registradas en ZIGEME se mantienen (son datos de la cuenta ZIGEME de la persona).
+        await pool.query(
+          `UPDATE purchases SET buyer_email = NULL, buyer_dni = NULL WHERE store_id = $1`, [store.id]);
+        await pool.query(`UPDATE stores SET access_token = NULL, status = 'uninstalled' WHERE id = $1`, [store.id]);
+      }
+      if (store && event === 'customers/redact') {
+        const orders = (p.orders_to_redact || []).map(String);
+        await pool.query(
+          `UPDATE purchases SET buyer_email = NULL, buyer_dni = NULL
+           WHERE store_id = $1 AND (platform_order_id = ANY($2) OR buyer_email = lower($3))`,
+          [store.id, orders, p.customer?.email || null]);
+      }
+      // customers/data_request: queda registrado; por ahora se responde a mano al comercio
+      // con los datos de purchases de ese email/DNI (ver README).
+      res.status(200).end();
+    };
+  }
+
+  async function processEvent(eventId) {
+    const { rows: [ev] } = await pool.query(`SELECT * FROM webhook_events WHERE id = $1`, [eventId]);
+    if (!ev || ev.processed_at) return;
+    try {
+      const store = await findStore(pool, 'tiendanube', ev.store_ref);
+      if (!store) throw new Error(`Tienda ${ev.store_ref} no instalada`);
+      if (ev.event === 'app/uninstalled') {
+        await pool.query(
+          `UPDATE stores SET status='uninstalled', access_token=NULL, uninstalled_at=now() WHERE id=$1`, [store.id]);
+      } else if (store.status === 'active' && store.access_token) {
+        if (ev.event === 'order/paid') {
+          // El webhook solo trae el id: se pide la orden completa a la API.
+          const order = await tn.getOrder(storeForAdapter(store), ev.resource_id);
+          if (order.paid && !order.cancelled) {
+            await recordSale(pool, store, { ...order, orderId: order.id, origin: 'online' });
+          }
+        } else if (ev.event === 'order/cancelled') {
+          await reverseSale(pool, store, ev.resource_id);
+        }
+      }
+      await pool.query(`UPDATE webhook_events SET processed_at = now(), error = NULL WHERE id = $1`, [eventId]);
+    } catch (e) {
+      await pool.query(`UPDATE webhook_events SET error = $2 WHERE id = $1`, [eventId, String(e.message).slice(0, 500)]);
+      throw e;
+    }
+  }
+
+  // Reintenta eventos que fallaron (por ejemplo, si la API de Tienda Nube estaba caída).
+  async function retryPending() {
+    const { rows } = await pool.query(
+      `SELECT id FROM webhook_events WHERE processed_at IS NULL AND platform = 'tiendanube'
+         AND event IN ('order/paid','order/cancelled','app/uninstalled')
+         AND received_at < now() - interval '1 minute' AND received_at > now() - interval '3 days'
+       ORDER BY id LIMIT 50`);
+    for (const { id } of rows) await processEvent(id).catch(() => {});
+  }
+
+  return { router: r, retryPending, processEvent };
+}

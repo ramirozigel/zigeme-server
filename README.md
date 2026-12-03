@@ -1,0 +1,41 @@
+# ZIGEME · servidor (Tienda Nube primero, Shopify después)
+
+Servidor Node.js + Postgres que conecta ZIGEME con las tiendas.
+
+## Qué hace hoy
+- **Instalación (OAuth)**: `/tiendanube/callback` cambia el `code` por el token, guarda la tienda, crea la cuenta de empresa y registra los webhooks `order/paid`, `order/cancelled` y `app/uninstalled`.
+- **Puntos**: cada venta pagada suma 1 punto cada $1.000 (sin contar el envío) en puntos de la tienda y puntos ZIGEME. Las ventas cargadas a mano en el panel suman solo puntos de la tienda. Si el comprador no tiene cuenta, los puntos quedan pendientes por email/DNI hasta que se registre.
+- **Canjes**: descuenta puntos y crea en la tienda un cupón de **uso único** (`max_uses: 1`) con vencimiento. Si la tienda rechaza el cupón, devuelve los puntos.
+- **Cancelaciones**: `order/cancelled` descuenta los puntos de esa venta.
+- **Privacidad (obligatorio para homologar)**: `store/redact`, `customers/redact` y `customers/data_request`.
+- **Panel del comercio** (`/panel`): últimas ventas, carga manual, premios y cupón de bienvenida.
+- **API de la billetera** (`/api`): registro de persona (DNI, email, clave, nacimiento, +18), login, saldos, tiendas adheridas, premios y canje.
+
+## URLs para cargar en el Portal de Partners de Tienda Nube
+| Campo | Valor |
+|---|---|
+| URL de redirección | `https://TU-SERVIDOR/tiendanube/callback` |
+| URL Webhook Store Redact | `https://TU-SERVIDOR/webhooks/tiendanube/store-redact` |
+| URL Webhook Customer Redact | `https://TU-SERVIDOR/webhooks/tiendanube/customers-redact` |
+| URL Customers Data Request | `https://TU-SERVIDOR/webhooks/tiendanube/customers-data-request` |
+| Permisos (scopes) | `read_orders`, `read_customers`, `write_coupons` |
+
+## Cómo correrlo
+```bash
+cp .env.example .env     # completar (el secreto de la app va SOLO acá o en el hosting)
+npm install
+npm run dev
+```
+Pruebas: `npm test`. La prueba de punta a punta necesita un Postgres: `TEST_DATABASE_URL=postgres://... npm test`.
+
+## Estructura
+- `src/platforms/tiendanube.js`: todo lo específico de Tienda Nube. Shopify será `src/platforms/shopify.js` con las mismas funciones.
+- `src/core/`: reglas de puntos, canjes y cuentas (no dependen de la plataforma).
+- `src/routes/`: instalación y webhooks, API de la billetera y panel.
+- `src/schema.sql`: tablas (se crean solas al arrancar).
+
+## Pendiente antes de producción
+- Verificar el email de la persona con un código antes de pasarle los puntos pendientes.
+- Responder `customers/data_request` (hoy queda registrado y se contesta a mano).
+- Probar contra una tienda real: header de autenticación, firma de webhooks y campo `shipping_cost_customer`.
+- Sorteos, puntos por cumpleaños, tarjetas de Wallet y la billetera conectada a esta API.

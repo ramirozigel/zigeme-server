@@ -1,0 +1,18 @@
+{
+  "name": "zigeme-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Servidor de ZIGEME: integración con Tienda Nube (OAuth, webhooks, puntos y cupones).",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch --env-file=.env src/index.js",
+    "migrate": "node --env-file=.env src/migrate.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}

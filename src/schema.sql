@@ -1,0 +1,106 @@
+-- Esquema inicial de ZIGEME. Pensado para Tienda Nube y Shopify (columna "platform").
+
+CREATE TABLE IF NOT EXISTS companies (
+  id            BIGSERIAL PRIMARY KEY,
+  name          TEXT,
+  email         TEXT,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Cada tienda vinculada (una empresa puede tener varias, en distintas plataformas).
+CREATE TABLE IF NOT EXISTS stores (
+  id                 BIGSERIAL PRIMARY KEY,
+  company_id         BIGINT REFERENCES companies(id),
+  platform           TEXT NOT NULL CHECK (platform IN ('tiendanube','shopify')),
+  platform_store_id  TEXT NOT NULL,
+  name               TEXT,
+  url                TEXT,
+  access_token       TEXT,           -- se borra al desinstalar
+  scopes             TEXT,
+  status             TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','uninstalled','suspended')),
+  welcome_coupon_pct NUMERIC(5,2),   -- cupón de bienvenida para socios que no compraron
+  installed_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  uninstalled_at     TIMESTAMPTZ,
+  UNIQUE (platform, platform_store_id)
+);
+
+-- Cuenta de persona (comprador). DNI, email y fecha de nacimiento obligatorios al registrarse.
+CREATE TABLE IF NOT EXISTS people (
+  id             BIGSERIAL PRIMARY KEY,
+  email          TEXT NOT NULL UNIQUE,
+  dni            TEXT NOT NULL UNIQUE,
+  password_hash  TEXT NOT NULL,
+  birth_date     DATE NOT NULL,
+  email_verified BOOLEAN NOT NULL DEFAULT false,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Cada venta que sumó (o puede sumar) puntos. Clave única = no se suma dos veces.
+CREATE TABLE IF NOT EXISTS purchases (
+  id                 BIGSERIAL PRIMARY KEY,
+  store_id           BIGINT NOT NULL REFERENCES stores(id),
+  platform_order_id  TEXT,            -- null en ventas cargadas a mano
+  origin             TEXT NOT NULL CHECK (origin IN ('online','manual')),
+  buyer_email        TEXT,
+  buyer_dni          TEXT,
+  person_id          BIGINT REFERENCES people(id), -- null = puntos pendientes hasta que se registre
+  amount             NUMERIC(14,2) NOT NULL,
+  currency           TEXT,
+  brand_points       INTEGER NOT NULL,
+  zigeme_points      INTEGER NOT NULL,
+  status             TEXT NOT NULL DEFAULT 'credited' CHECK (status IN ('credited','reversed')),
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (store_id, platform_order_id)
+);
+CREATE INDEX IF NOT EXISTS purchases_email_idx ON purchases (buyer_email) WHERE person_id IS NULL;
+CREATE INDEX IF NOT EXISTS purchases_dni_idx   ON purchases (buyer_dni)   WHERE person_id IS NULL;
+
+-- Libro de movimientos de puntos. El saldo es la suma. store_id null = puntos ZIGEME generales.
+CREATE TABLE IF NOT EXISTS point_movements (
+  id           BIGSERIAL PRIMARY KEY,
+  person_id    BIGINT NOT NULL REFERENCES people(id),
+  store_id     BIGINT REFERENCES stores(id),
+  points       INTEGER NOT NULL,       -- positivo suma, negativo resta
+  reason       TEXT NOT NULL,          -- purchase | reversal | redemption | birthday | welcome
+  purchase_id  BIGINT REFERENCES purchases(id),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS point_movements_person_idx ON point_movements (person_id, store_id);
+
+-- Premios que ofrece cada tienda (o ZIGEME si store_id es null).
+CREATE TABLE IF NOT EXISTS rewards (
+  id            BIGSERIAL PRIMARY KEY,
+  store_id      BIGINT REFERENCES stores(id),
+  title         TEXT NOT NULL,
+  cost_points   INTEGER NOT NULL CHECK (cost_points > 0),
+  coupon_type   TEXT NOT NULL CHECK (coupon_type IN ('percentage','absolute','shipping')),
+  coupon_value  NUMERIC(12,2),
+  valid_days    INTEGER NOT NULL DEFAULT 30,
+  active        BOOLEAN NOT NULL DEFAULT true
+);
+
+-- Cada canje: genera un cupón de uso único en la tienda.
+CREATE TABLE IF NOT EXISTS redemptions (
+  id                 BIGSERIAL PRIMARY KEY,
+  person_id          BIGINT NOT NULL REFERENCES people(id),
+  reward_id          BIGINT NOT NULL REFERENCES rewards(id),
+  store_id           BIGINT NOT NULL REFERENCES stores(id),
+  coupon_code        TEXT,
+  platform_coupon_id TEXT,
+  status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','issued','failed')),
+  error              TEXT,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Registro de webhooks recibidos (sirve para no procesar dos veces y para depurar).
+CREATE TABLE IF NOT EXISTS webhook_events (
+  id           BIGSERIAL PRIMARY KEY,
+  platform     TEXT NOT NULL,
+  event        TEXT NOT NULL,
+  store_ref    TEXT,
+  resource_id  TEXT,
+  payload      JSONB NOT NULL,
+  processed_at TIMESTAMPTZ,
+  error        TEXT,
+  received_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

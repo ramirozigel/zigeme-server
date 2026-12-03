@@ -1,0 +1,193 @@
+// Lógica de negocio que no depende de la plataforma: tiendas, ventas, puntos y canjes.
+import { tx } from '../db.js';
+import { montoQueSuma, puntosDeVenta, normalizarEmail, normalizarDni } from './points.js';
+import { generarCodigoCupon } from './coupons.js';
+
+export async function upsertStore(pool, { platform, platformStoreId, accessToken, scopes }) {
+  const { rows } = await pool.query(
+    `INSERT INTO stores (platform, platform_store_id, access_token, scopes, status, uninstalled_at)
+     VALUES ($1,$2,$3,$4,'active',NULL)
+     ON CONFLICT (platform, platform_store_id)
+     DO UPDATE SET access_token = EXCLUDED.access_token, scopes = EXCLUDED.scopes,
+                   status = 'active', uninstalled_at = NULL
+     RETURNING *`,
+    [platform, platformStoreId, accessToken, scopes],
+  );
+  return rows[0];
+}
+
+export async function findStore(pool, platform, platformStoreId) {
+  const { rows } = await pool.query(
+    `SELECT * FROM stores WHERE platform = $1 AND platform_store_id = $2`,
+    [platform, String(platformStoreId)],
+  );
+  return rows[0] || null;
+}
+
+export function storeForAdapter(row) {
+  return { platformStoreId: row.platform_store_id, accessToken: row.access_token };
+}
+
+async function findPerson(client, { email, dni }) {
+  if (!email && !dni) return null;
+  const { rows } = await client.query(
+    `SELECT id FROM people WHERE (email = $1 AND $1 IS NOT NULL) OR (dni = $2 AND $2 IS NOT NULL)
+     ORDER BY (email = $1) DESC LIMIT 1`,
+    [email, dni],
+  );
+  return rows[0]?.id || null;
+}
+
+async function creditMovements(client, purchase, personId) {
+  if (purchase.brand_points > 0) {
+    await client.query(
+      `INSERT INTO point_movements (person_id, store_id, points, reason, purchase_id)
+       VALUES ($1,$2,$3,'purchase',$4)`,
+      [personId, purchase.store_id, purchase.brand_points, purchase.id],
+    );
+  }
+  if (purchase.zigeme_points > 0) {
+    await client.query(
+      `INSERT INTO point_movements (person_id, store_id, points, reason, purchase_id)
+       VALUES ($1,NULL,$2,'purchase',$3)`,
+      [personId, purchase.zigeme_points, purchase.id],
+    );
+  }
+}
+
+/**
+ * Registra una venta y acredita puntos. Es idempotente: si llega dos veces el mismo
+ * webhook (Tienda Nube puede repetirlos), la segunda vez no hace nada.
+ * Si el comprador todavía no tiene cuenta, los puntos quedan pendientes en "purchases".
+ */
+export async function recordSale(pool, store, sale) {
+  const monto = montoQueSuma({ total: sale.total, shippingCost: sale.shippingCost });
+  const { puntosMarca, puntosZigeme } = puntosDeVenta({ monto, origen: sale.origin });
+  return tx(pool, async (client) => {
+    const personId = await findPerson(client, sale);
+    const { rows } = await client.query(
+      `INSERT INTO purchases (store_id, platform_order_id, origin, buyer_email, buyer_dni, person_id,
+                              amount, currency, brand_points, zigeme_points)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+       ON CONFLICT (store_id, platform_order_id) DO NOTHING
+       RETURNING *`,
+      [store.id, sale.orderId ?? null, sale.origin, sale.email, sale.dni, personId,
+       monto, sale.currency, puntosMarca, puntosZigeme],
+    );
+    const purchase = rows[0];
+    if (!purchase) return { duplicated: true };
+    if (personId) await creditMovements(client, purchase, personId);
+    return { purchase, pending: !personId };
+  });
+}
+
+// Venta cancelada o reembolsada: se descuentan los puntos que había dado.
+export async function reverseSale(pool, store, orderId) {
+  return tx(pool, async (client) => {
+    const { rows } = await client.query(
+      `UPDATE purchases SET status = 'reversed'
+       WHERE store_id = $1 AND platform_order_id = $2 AND status = 'credited'
+       RETURNING *`,
+      [store.id, String(orderId)],
+    );
+    const p = rows[0];
+    if (!p || !p.person_id) return { reversed: !!p };
+    await client.query(
+      `INSERT INTO point_movements (person_id, store_id, points, reason, purchase_id)
+       SELECT person_id, store_id, -points, 'reversal', purchase_id
+       FROM point_movements WHERE purchase_id = $1 AND reason = 'purchase'`,
+      [p.id],
+    );
+    return { reversed: true };
+  });
+}
+
+// Cuando una persona se registra, recibe los puntos pendientes de compras con su email o DNI.
+export async function claimPendingPurchases(pool, personId, { email, dni }) {
+  email = normalizarEmail(email);
+  dni = normalizarDni(dni);
+  return tx(pool, async (client) => {
+    const { rows } = await client.query(
+      `UPDATE purchases SET person_id = $1
+       WHERE person_id IS NULL AND status = 'credited'
+         AND ((buyer_email = $2 AND $2 IS NOT NULL) OR (buyer_dni = $3 AND $3 IS NOT NULL))
+       RETURNING *`,
+      [personId, email, dni],
+    );
+    for (const p of rows) await creditMovements(client, p, personId);
+    return rows.length;
+  });
+}
+
+export async function balances(pool, personId) {
+  const { rows } = await pool.query(
+    `SELECT m.store_id, s.name AS store_name, SUM(m.points)::int AS points
+     FROM point_movements m LEFT JOIN stores s ON s.id = m.store_id
+     WHERE m.person_id = $1 GROUP BY m.store_id, s.name ORDER BY m.store_id NULLS FIRST`,
+    [personId],
+  );
+  return rows;
+}
+
+/**
+ * Canje: descuenta puntos y crea en la tienda un cupón de uso único.
+ * Los premios de ZIGEME (store_id null) se canjean en la tienda que elija la persona.
+ * Si la tienda rechaza el cupón, se devuelven los puntos.
+ */
+export async function redeem(pool, adapterFor, { personId, rewardId, storeId }) {
+  const prep = await tx(pool, async (client) => {
+    const { rows: [reward] } = await client.query(
+      `SELECT * FROM rewards WHERE id = $1 AND active`, [rewardId]);
+    if (!reward) throw httpError(404, 'Premio inexistente');
+    const targetStoreId = reward.store_id ?? storeId;
+    if (!targetStoreId) throw httpError(400, 'Elegí en qué tienda usar el cupón');
+    const { rows: [store] } = await client.query(
+      `SELECT * FROM stores WHERE id = $1 AND status = 'active'`, [targetStoreId]);
+    if (!store) throw httpError(400, 'La tienda no está activa');
+
+    // Bloqueo por persona para que dos canjes simultáneos no gasten los mismos puntos.
+    await client.query(`SELECT pg_advisory_xact_lock($1)`, [personId]);
+    const { rows: [{ saldo }] } = await client.query(
+      `SELECT COALESCE(SUM(points),0)::int AS saldo FROM point_movements
+       WHERE person_id = $1 AND store_id IS NOT DISTINCT FROM $2`,
+      [personId, reward.store_id],
+    );
+    if (saldo < reward.cost_points) throw httpError(400, 'No te alcanzan los puntos');
+
+    const { rows: [r] } = await client.query(
+      `INSERT INTO redemptions (person_id, reward_id, store_id) VALUES ($1,$2,$3) RETURNING id`,
+      [personId, reward.id, store.id]);
+    await client.query(
+      `INSERT INTO point_movements (person_id, store_id, points, reason) VALUES ($1,$2,$3,'redemption')`,
+      [personId, reward.store_id, -reward.cost_points]);
+    return { reward, store, redemptionId: r.id };
+  });
+
+  const { reward, store, redemptionId } = prep;
+  const code = generarCodigoCupon();
+  const endDate = new Date(Date.now() + reward.valid_days * 86400000).toISOString().slice(0, 10);
+  try {
+    const adapter = adapterFor(store.platform);
+    const c = await adapter.createCoupon(storeForAdapter(store), {
+      code, type: reward.coupon_type, value: reward.coupon_value, endDate });
+    await pool.query(
+      `UPDATE redemptions SET status='issued', coupon_code=$2, platform_coupon_id=$3 WHERE id=$1`,
+      [redemptionId, c.code || code, c.id]);
+    return { redemptionId, couponCode: c.code || code, endDate, storeUrl: store.url };
+  } catch (e) {
+    await tx(pool, async (client) => {
+      await client.query(`UPDATE redemptions SET status='failed', error=$2 WHERE id=$1`,
+        [redemptionId, String(e.message).slice(0, 500)]);
+      await client.query(
+        `INSERT INTO point_movements (person_id, store_id, points, reason) VALUES ($1,$2,$3,'redemption_refund')`,
+        [personId, reward.store_id, reward.cost_points]);
+    });
+    throw httpError(502, 'La tienda no pudo crear el cupón. Te devolvimos los puntos.');
+  }
+}
+
+export function httpError(status, message) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}
