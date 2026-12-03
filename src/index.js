@@ -5,6 +5,7 @@ import { createTiendanube } from './platforms/tiendanube.js';
 import { tiendanubeRoutes } from './routes/tiendanube.js';
 import { apiRoutes } from './routes/api.js';
 import { panelRoutes } from './routes/panel.js';
+import { cuentaRoutes } from './routes/cuenta.js';
 
 const config = loadConfig();
 const pool = createPool(config.databaseUrl);
@@ -27,6 +28,7 @@ const tnRoutes = tiendanubeRoutes({ pool, tn, config, log });
 app.use(tnRoutes.router);
 app.use('/api', apiRoutes({ pool, config, adapterFor }));
 app.use(panelRoutes({ pool, config }));
+app.use(cuentaRoutes());
 
 setInterval(() => tnRoutes.retryPending().catch((e) => log.error(e)), 5 * 60 * 1000);
 
