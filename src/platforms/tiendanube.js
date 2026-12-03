@@ -122,6 +122,7 @@ export function normalizeOrder(o) {
     total: Number(o.total) || 0,
     shippingCost: Number(o.shipping_cost_customer) || 0,
     currency: o.currency || 'ARS',
+    coupons: (Array.isArray(o.coupon) ? o.coupon : []).map((c) => String(c?.code || '').toUpperCase()).filter(Boolean),
     paid: o.payment_status === 'paid',
     cancelled: o.status === 'cancelled' || o.payment_status === 'refunded' || o.payment_status === 'voided',
   };

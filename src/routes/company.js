@@ -101,14 +101,53 @@ export function companyRoutes({ pool, config }) {
        FROM purchases p LEFT JOIN people pe ON pe.id = p.person_id
        WHERE p.store_id = $1 ORDER BY p.id DESC LIMIT 20`, [s.id]);
     const { rows: cupones } = await pool.query(
-      `SELECT r.coupon_code AS code, w.title, COALESCE(pe.name, pe.email) AS cliente, r.created_at AS date, 'canje' AS kind
+      `SELECT r.coupon_code AS code, w.title, COALESCE(pe.name, pe.email) AS cliente, r.created_at AS date, 'canje' AS kind, r.used_at AS "usedAt"
        FROM redemptions r JOIN rewards w ON w.id = r.reward_id JOIN people pe ON pe.id = r.person_id
        WHERE r.store_id = $1 AND r.status = 'issued'
        UNION ALL
-       SELECT c.coupon_code, c.pct::int || '% de bienvenida', COALESCE(pe.name, pe.email), c.created_at, 'bienvenida'
+       SELECT c.coupon_code, c.pct::int || '% de bienvenida', COALESCE(pe.name, pe.email), c.created_at, 'bienvenida', c.used_at
        FROM welcome_coupons c JOIN people pe ON pe.id = c.person_id WHERE c.store_id = $1
        ORDER BY date DESC LIMIT 50`, [s.id]);
-    res.json({ indicadores: k, ventas, cupones });
+    // Dashboard: últimos 30 días contra los 30 anteriores.
+    const { rows: periodos } = await pool.query(
+      `WITH b AS (SELECT COALESCE(person_id::text, buyer_email, buyer_dni) AS quien, created_at, amount, brand_points
+                  FROM purchases WHERE store_id = $1 AND status = 'credited'),
+            primeras AS (SELECT quien, MIN(created_at) AS primera FROM b GROUP BY quien),
+            p AS (SELECT 0 AS n, now() - interval '30 days' AS desde, now() AS hasta
+                  UNION ALL SELECT 1, now() - interval '60 days', now() - interval '30 days')
+       SELECT p.n,
+         (SELECT COALESCE(SUM(amount),0)::float FROM b WHERE created_at >= p.desde AND created_at < p.hasta) AS ventas,
+         (SELECT COUNT(*)::int FROM b WHERE created_at >= p.desde AND created_at < p.hasta) AS compras,
+         (SELECT COALESCE(SUM(brand_points),0)::int FROM b WHERE created_at >= p.desde AND created_at < p.hasta) AS otorgados,
+         (SELECT COALESCE(-SUM(points),0)::int FROM point_movements WHERE store_id = $1 AND reason = 'redemption' AND created_at >= p.desde AND created_at < p.hasta) AS canjeados,
+         (SELECT COUNT(DISTINCT quien)::int FROM b WHERE created_at >= p.desde AND created_at < p.hasta) AS activos,
+         (SELECT COUNT(*)::int FROM primeras WHERE primera >= p.desde AND primera < p.hasta) AS nuevos,
+         ((SELECT COUNT(*) FROM redemptions WHERE store_id = $1 AND used_at >= p.desde AND used_at < p.hasta)
+          + (SELECT COUNT(*) FROM welcome_coupons WHERE store_id = $1 AND used_at >= p.desde AND used_at < p.hasta))::int AS "cuponesUsados"
+       FROM p ORDER BY p.n`, [s.id]);
+    // Recompra: días promedio entre una compra y la siguiente del mismo cliente.
+    const { rows: [rec] } = await pool.query(
+      `WITH b AS (SELECT COALESCE(person_id::text, buyer_email, buyer_dni) AS quien, created_at
+                  FROM purchases WHERE store_id = $1 AND status = 'credited'),
+            g AS (SELECT quien, created_at - LAG(created_at) OVER (PARTITION BY quien ORDER BY created_at) AS gap FROM b)
+       SELECT ROUND(AVG(EXTRACT(EPOCH FROM gap) / 86400)::numeric, 1)::float AS "diasRecompra",
+              COUNT(DISTINCT quien) FILTER (WHERE gap IS NOT NULL)::int AS "volvieron",
+              COUNT(DISTINCT quien)::int AS "total"
+       FROM g`, [s.id]);
+    // Evolución semanal de las últimas 12 semanas.
+    const { rows: semanas } = await pool.query(
+      `WITH w AS (SELECT generate_series(date_trunc('week', now()) - interval '11 weeks', date_trunc('week', now()), interval '1 week') AS ini)
+       SELECT to_char(w.ini, 'YYYY-MM-DD') AS semana,
+         (SELECT COALESCE(SUM(amount),0)::float FROM purchases WHERE store_id = $1 AND status = 'credited' AND created_at >= w.ini AND created_at < w.ini + interval '1 week') AS ventas,
+         (SELECT COALESCE(SUM(brand_points),0)::int FROM purchases WHERE store_id = $1 AND status = 'credited' AND created_at >= w.ini AND created_at < w.ini + interval '1 week') AS otorgados,
+         (SELECT COALESCE(-SUM(points),0)::int FROM point_movements WHERE store_id = $1 AND reason = 'redemption' AND created_at >= w.ini AND created_at < w.ini + interval '1 week') AS canjeados
+       FROM w ORDER BY w.ini`, [s.id]);
+    const { rows: [usados] } = await pool.query(
+      `SELECT (SELECT COUNT(*) FROM redemptions WHERE store_id = $1 AND used_at IS NOT NULL)::int
+            + (SELECT COUNT(*) FROM welcome_coupons WHERE store_id = $1 AND used_at IS NOT NULL)::int AS usados,
+              (SELECT COUNT(*) FROM redemptions WHERE store_id = $1 AND status = 'issued')::int
+            + (SELECT COUNT(*) FROM welcome_coupons WHERE store_id = $1)::int AS emitidos`, [s.id]);
+    res.json({ indicadores: k, ventas, cupones, dashboard: { actual: periodos[0], anterior: periodos[1], recompra: rec, semanas, cupones: usados } });
   }));
 
   // Clientes de la tienda: compradores (con o sin cuenta ZIGEME) y su saldo en esta tienda.
@@ -119,6 +158,7 @@ export function companyRoutes({ pool, config }) {
               to_char(pe.birth_date, 'YYYY-MM-DD') AS "birthDate", (p.person_id IS NOT NULL) AS registrado,
               COUNT(*)::int AS compras, SUM(p.amount)::float AS gastado, SUM(p.brand_points)::int AS acumulados,
               MAX(p.created_at) AS ultima,
+              CASE WHEN COUNT(*) > 1 THEN ROUND((EXTRACT(EPOCH FROM MAX(p.created_at) - MIN(p.created_at)) / 86400 / (COUNT(*) - 1))::numeric, 1)::float END AS "diasRecompra",
               CASE WHEN p.person_id IS NULL THEN SUM(p.brand_points)::int
                    ELSE (SELECT COALESCE(SUM(m.points),0)::int FROM point_movements m WHERE m.person_id = p.person_id AND m.store_id = $1) END AS saldo
        FROM purchases p LEFT JOIN people pe ON pe.id = p.person_id

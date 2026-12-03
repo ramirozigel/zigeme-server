@@ -21,6 +21,7 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
 
   // Simula la API de Tienda Nube.
   const llamadas = [];
+  let cuponUsado = '';
   const fakeFetch = async (u, opts = {}) => {
     llamadas.push({ u, method: opts.method || 'GET', body: opts.body });
     const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s });
@@ -36,6 +37,8 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
     if (u.endsWith('/555/webhooks')) return json({ id: 1 }, 201);
     if (u.endsWith('/555/orders/9001')) return json({ id: 9001, number: 100, contact_email: 'Ana@Mail.com', contact_identification: '30.123.456',
       total: '26500.00', shipping_cost_customer: '1500.00', currency: 'ARS', payment_status: 'paid', status: 'open' });
+    if (u.endsWith('/555/orders/9002')) return json({ id: 9002, number: 101, contact_email: 'ana@mail.com', contact_identification: '30123456',
+      total: '5000.00', shipping_cost_customer: '0', currency: 'ARS', payment_status: 'paid', status: 'open', coupon: [{ id: 77, code: cuponUsado.toLowerCase() }] });
     if (u.endsWith('/555/coupons')) return json({ id: 77, code: JSON.parse(opts.body).code }, 201);
     return json({ error: 'no simulado ' + u }, 404);
   };
@@ -172,6 +175,20 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
     const t1 = pub.find((t) => Number(t.id) === Number(sid));
     assert.equal(t1.color, '#123456'); assert.equal(t1.logo, logo); assert.equal(t1.welcomePct, 20);
     // Otra empresa no puede ver esta tienda
+    // Dashboard: la compra con el cupón del canje lo marca como usado y aparece la recompra
+    cuponUsado = c.couponCode;
+    const pb = JSON.stringify({ store_id: 555, event: 'order/paid', id: 9002 });
+    await fetch(`${base}/webhooks/tiendanube`, { method: 'POST', body: pb, headers: { 'x-linkedstore-hmac-sha256': crypto.createHmac('sha256', 'app-secret').update(pb).digest('hex') } });
+    await fetch(`${base}/api/company/stores/${sid}/sales`, { method: 'POST', headers: ca, body: JSON.stringify({ email: 'ana@mail.com', amount: 2000 }) });
+    await new Promise((r) => setTimeout(r, 300));
+    const dash = (await (await fetch(`${base}/api/company/stores/${sid}/summary`, { headers: ca })).json()).dashboard;
+    assert.equal(dash.cupones.usados, 1);
+    assert.equal(dash.actual.cuponesUsados, 1);
+    assert.equal(dash.recompra.volvieron, 1);
+    assert.equal(dash.semanas.length, 12);
+    assert.ok(dash.actual.ventas >= 10000);
+    const cli2 = await (await fetch(`${base}/api/company/stores/${sid}/customers`, { headers: ca })).json();
+    assert.ok(cli2.clientes.find((x) => x.email === 'ana@mail.com').diasRecompra !== null);
     const otra = await fetch(`${base}/api/company/stores/${sid}/summary`, { headers: { authorization: 'Bearer x' } });
     assert.equal(otra.status, 401);
 

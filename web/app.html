@@ -81,6 +81,12 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px }
 .kpi b { display: block; font-family: var(--f-mono); font-weight: 800; letter-spacing: -0.02em; font-size: 1.6rem; font-variant-numeric: tabular-nums }
 .kpi span { font-size: 0.8rem; color: var(--muted) }
+.kpi .d { display: block; font-size: 0.75rem; margin-top: 2px } .kpi .d.up { color: var(--ok) } .kpi .d.down { color: var(--bad) }
+.kpi.hero { grid-column: 1 / -1; background: var(--sun-soft) } .kpi.hero b { font-family: inherit; font-size: 1.4rem }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible }
+.chart .bar { fill: var(--accent) } .chart .hit:hover + .bar, .chart .bar:hover { opacity: .75 }
+.chart .ax { fill: var(--muted); font-size: 10px } .chart .gl { stroke: var(--line); stroke-width: 1 }
+.chart .tip { min-height: 1.2em; font-size: 0.8rem; color: var(--muted) }
 .eyebrow { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted) }
 .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 0.75rem; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: var(--sunk); color: var(--muted); white-space: nowrap }
 .chip.tn { background: var(--sun-soft); color: var(--ink) }
@@ -285,6 +291,32 @@ const API = '/api';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ars = n => '$ ' + Math.round(Number(n) || 0).toLocaleString('es-AR');
 const nf = n => Math.round(Number(n) || 0).toLocaleString('es-AR');
+function cadaTxt(d) {
+  if (d == null) return null;
+  if (d < 1) return 'el mismo día';
+  const r = (n, u1, un) => { const k = Math.max(1, Math.round(n)); return k === 1 ? u1 : `cada ${k} ${un}` };
+  if (d < 13.5) return r(d, 'todos los días', 'días');
+  if (d < 60) return r(d / 7, 'cada semana', 'semanas');
+  if (d < 365) return r(d / 30.4, 'cada mes', 'meses');
+  return r(d / 365, 'cada año', 'años');
+}
+function delta(a, b) {
+  if (!b) return a ? '<span class="d up">Nuevo este mes</span>' : '<span class="d muted">Sin movimiento</span>';
+  const p = Math.round((a - b) / b * 100);
+  return `<span class="d ${p > 0 ? 'up' : p < 0 ? 'down' : 'muted'}">${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs. mes anterior</span>`;
+}
+function barChart(id, rows, key, fmt) {
+  const W = 320, H = 120, top = 14, bot = 18, n = rows.length, gap = 4, bw = (W - gap * (n - 1)) / n;
+  const max = Math.max(1, ...rows.map(r => r[key])), y = v => top + (H - top - bot) * (1 - v / max);
+  const wk = d => new Date(d + 'T12:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' });
+  const bars = rows.map((r, i) => { const x = i * (bw + gap), v = r[key], yy = y(v), h = H - bot - yy, t = `Semana del ${wk(r.semana)}: ${fmt(v)}`;
+    return `<g><rect class="hit" x="${x - gap / 2}" y="0" width="${bw + gap}" height="${H}" fill="transparent" data-tip="${esc(t)}"><title>${esc(t)}</title></rect>${v > 0 ? `<path class="bar" pointer-events="none" d="M${x},${H - bot} V${yy + Math.min(4, h)} q0,-${Math.min(4, h)} ${Math.min(4, h)},-${Math.min(4, h)} H${x + bw - Math.min(4, h)} q${Math.min(4, h)},0 ${Math.min(4, h)},${Math.min(4, h)} V${H - bot} Z"/>` : ''}</g>`; }).join('');
+  return `<div class="chart" id="${id}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de barras por semana, máximo ${esc(fmt(max))}">
+    <line class="gl" x1="0" x2="${W}" y1="${top}" y2="${top}" stroke-dasharray="2 3"/><text class="ax" x="0" y="${top - 4}">${esc(fmt(max))}</text>
+    <line class="gl" x1="0" x2="${W}" y1="${H - bot}" y2="${H - bot}"/>${bars}
+    <text class="ax" x="0" y="${H - 4}">${esc(wk(rows[0].semana))}</text><text class="ax" x="${W}" y="${H - 4}" text-anchor="end">Esta semana</text></svg>
+    <div class="tip" aria-live="polite">Tocá una barra para ver la semana.</div></div>`;
+}
 const fdate = d => d ? new Date(String(d).length === 10 ? d + 'T12:00' : d).toLocaleDateString('es-AR') : '–';
 const fdni = d => String(d || '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const COLORS = ['#b4532a', '#1f4e8c', '#2f7d4a', '#a3367a', '#6d5bd0', '#c2412a'];
@@ -566,14 +598,24 @@ function sellerTop() {
   return `<header class="appbar" style="flex-wrap:wrap"><span class="logo-dot">Z</span>${C.tiendas.length ? `<select data-change="store" aria-label="Tienda" style="flex:1;font-weight:700">${C.tiendas.map(t => `<option value="${t.id}" ${t.id === ui.storeId ? 'selected' : ''}>${esc(t.name || 'Tienda')} · Tienda Nube${t.status !== 'active' ? ' (desinstalada)' : ''}</option>`).join('')}</select>` : '<h2>Tu empresa</h2>'}<button class="avatar" data-act="sview" data-v="tienda" aria-label="Tu tienda y cuenta">${st ? esc((st.name || 'T')[0]) : 'E'}</button></header>`;
 }
 function sResumen(st) {
-  const k = SD.summary.indicadores;
-  return `${sHead('Resumen', `Cómo viene el programa de puntos de ${esc(st.name)}.`)}
+  const k = SD.summary.indicadores, d = SD.summary.dashboard, a = d.actual, b = d.anterior, rc = d.recompra;
+  const cada = cadaTxt(rc.diasRecompra);
+  const top = [...SD.customers].sort((x, y) => y.acumulados - x.acumulados).slice(0, 3);
+  return `${sHead('Resumen', `Cómo viene el programa de puntos de ${esc(st.name)}. Números de los últimos 30 días.`)}
   <div class="kpis">
-    <div class="kpi"><span>Clientes con puntos</span><b>${nf(k.clientes)}</b></div>
-    <div class="kpi"><span>Puntos en circulación</span><b>${nf(k.puntosCirculacion)}</b></div>
-    <div class="kpi"><span>Canjes realizados</span><b>${nf(k.canjes)}</b></div>
-    <div class="kpi"><span>Ventas del programa</span><b>${ars(k.ventas)}</b></div>
+    <div class="kpi hero"><span>Tus clientes vuelven a comprar</span><b>${cada ? esc(cada) : 'Todavía sin datos'}</b><span>${cada ? `En promedio. ${nf(rc.volvieron)} de ${nf(rc.total)} clientes ya compraron más de una vez.` : 'Aparece cuando un cliente compra por segunda vez.'}</span></div>
+    <div class="kpi"><span>Ventas con ZIGEME</span><b>${ars(a.ventas)}</b>${delta(a.ventas, b.ventas)}</div>
+    <div class="kpi"><span>Compras</span><b>${nf(a.compras)}</b>${delta(a.compras, b.compras)}</div>
+    <div class="kpi"><span>Socios activos</span><b>${nf(a.activos)}</b>${delta(a.activos, b.activos)}</div>
+    <div class="kpi"><span>Socios nuevos</span><b>${nf(a.nuevos)}</b>${delta(a.nuevos, b.nuevos)}</div>
+    <div class="kpi"><span>Puntos otorgados</span><b>${nf(a.otorgados)}</b>${delta(a.otorgados, b.otorgados)}</div>
+    <div class="kpi"><span>Puntos canjeados</span><b>${nf(a.canjeados)}</b>${delta(a.canjeados, b.canjeados)}</div>
+    <div class="kpi"><span>Cupones usados</span><b>${nf(a.cuponesUsados)}</b><span class="d muted">${nf(d.cupones.usados)} de ${nf(d.cupones.emitidos)} desde el inicio</span></div>
+    <div class="kpi"><span>Puntos sin canjear</span><b>${nf(k.puntosCirculacion)}</b><span class="d muted">${nf(k.clientes)} clientes en total</span></div>
   </div>
+  <div class="card"><h3>Ventas con ZIGEME por semana</h3>${barChart('ch-ventas', d.semanas, 'ventas', ars)}</div>
+  <div class="card"><h3>Puntos otorgados por semana</h3>${barChart('ch-pts', d.semanas, 'otorgados', v => nf(v) + ' pts')}</div>
+  ${top.length ? `<div class="card"><div class="head"><h3>Clientes más fieles</h3><button class="btn sm ghost" data-act="sview" data-v="clientes">Ver todos</button></div><div class="list">${top.map((c, i) => `<div class="li" style="padding:10px 12px"><span class="mono-av" style="background:var(--sunk);color:var(--ink)">${['🥇', '🥈', '🥉'][i]}</span><div><b>${esc(c.name || c.email || '–')}</b><span class="s">${c.compras} ${c.compras === 1 ? 'compra' : 'compras'}${cadaTxt(c.diasRecompra) ? ' · compra ' + cadaTxt(c.diasRecompra) : ''}</span></div><strong>${nf(c.acumulados)} pts</strong></div>`).join('')}</div></div>` : ''}
   <div class="card">
     <div class="head"><h3>Últimas ventas</h3>${st.status === 'active' ? '<span class="chip ok">● Conectada a Tienda Nube</span>' : '<span class="chip warn">Desinstalada</span>'}</div>
     <p class="small muted">Las ventas online entran solas y suman puntos de ${esc(st.name)} y puntos ZIGEME. Las cargas manuales suman solo puntos de la tienda.</p>
@@ -631,15 +673,22 @@ function sCanjes(st) {
   </form>
   <div class="card">
     <div class="head"><h3>Cupones generados</h3><span class="chip ok">● Creados en Tienda Nube</span></div>
-    ${SD.summary.cupones.length ? `<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Cliente</th><th>Beneficio</th><th>Fecha</th></tr></thead><tbody>${SD.summary.cupones.map(k => `<tr><td><span class="code">${esc(k.code)}</span></td><td>${esc(k.cliente)}</td><td>${esc(k.title)}</td><td class="mono">${fdate(k.date)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">Todavía no hubo canjes.</p>'}
+    ${SD.summary.cupones.length ? `<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Cliente</th><th>Beneficio</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>${SD.summary.cupones.map(k => `<tr><td><span class="code">${esc(k.code)}</span></td><td>${esc(k.cliente)}</td><td>${esc(k.title)}</td><td class="mono">${fdate(k.date)}</td><td>${k.usedAt ? `<span class="chip ok">Usado ${fdate(k.usedAt)}</span>` : '<span class="chip">Sin usar</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">Todavía no hubo canjes.</p>'}
   </div>
   <div class="card"><h3>Sorteos</h3><p class="small muted">Muy pronto vas a poder armar sorteos para tus clientes con puntos.</p></div>`;
 }
 function sClientes() {
-  const rows = SD.customers;
+  const by = ui.csort || 'acumulados';
+  const rows = [...SD.customers].sort((a, b) => (b[by] || 0) - (a[by] || 0));
+  const top = rows.slice(0, 5);
+  const medal = ['🥇', '🥈', '🥉', '4°', '5°'];
+  const sorts = [['acumulados', 'Puntos'], ['compras', 'Compras'], ['gastado', 'Gastado']];
+  const val = c => by === 'compras' ? `${c.compras} ${c.compras === 1 ? 'compra' : 'compras'}` : by === 'gastado' ? ars(c.gastado) : `${nf(c.acumulados)} pts`;
   return `${sHead('Clientes', 'Aparecen solos con su primera compra. Los que todavía no tienen cuenta en ZIGEME quedan con puntos pendientes hasta que se registran.')}
-  <div class="tbl-wrap"><table><thead><tr><th>Cliente</th><th>Cuenta ZIGEME</th><th class="num">Saldo</th><th class="num">Compras</th><th class="num">Gastado</th><th>Última</th></tr></thead><tbody>
-  ${rows.map(c => `<tr><td>${esc(c.name || c.email || '–')}<br><span class="small muted">${esc(c.email || '')}${c.dni ? ' · DNI ' + fdni(c.dni) : ''}</span></td><td>${c.registrado ? '<span class="chip ok">Sí</span>' : '<span class="chip warn">Pendiente</span>'}</td><td class="num">${nf(c.saldo)}</td><td class="num">${c.compras}</td><td class="num">${ars(c.gastado)}</td><td class="mono">${fdate(c.ultima)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Todavía no hay clientes.</td></tr>'}
+  <div class="tabs" role="radiogroup" aria-label="Ordenar por">${sorts.map(([k, l]) => `<button role="radio" aria-checked="${by === k}" class="${by === k ? 'on' : ''}" data-act="csort" data-v="${k}">${l}</button>`).join('')}</div>
+  ${top.length ? `<div class="card"><h3>Clientes más fieles</h3><div class="list">${top.map((c, i) => `<div class="li" style="padding:10px 12px"><span class="mono-av" style="background:var(--sunk);color:var(--ink)">${medal[i]}</span><div><b>${esc(c.name || c.email || '–')}</b><span class="s">${c.compras} ${c.compras === 1 ? 'compra' : 'compras'}${cadaTxt(c.diasRecompra) ? ' · compra ' + cadaTxt(c.diasRecompra) : ''} · última ${fdate(c.ultima)}</span></div><strong>${val(c)}</strong></div>`).join('')}</div></div>` : ''}
+  <div class="tbl-wrap"><table><thead><tr><th>Cliente</th><th>Cuenta ZIGEME</th><th class="num">Saldo</th><th class="num">Compras</th><th class="num">Gastado</th><th>Recompra</th><th>Última</th></tr></thead><tbody>
+  ${rows.map(c => `<tr><td>${esc(c.name || c.email || '–')}<br><span class="small muted">${esc(c.email || '')}${c.dni ? ' · DNI ' + fdni(c.dni) : ''}</span></td><td>${c.registrado ? '<span class="chip ok">Sí</span>' : '<span class="chip warn">Pendiente</span>'}</td><td class="num">${nf(c.saldo)}</td><td class="num">${c.compras}</td><td class="num">${ars(c.gastado)}</td><td>${esc(cadaTxt(c.diasRecompra) || '–')}</td><td class="mono">${fdate(c.ultima)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Todavía no hay clientes.</td></tr>'}
   </tbody></table></div>`;
 }
 function sTienda(st) {
@@ -740,6 +789,7 @@ const acts = {
   closeModal, logout, clogout,
   role(v) { ui.role = v; ui.authTab = 'login'; ui.err = ''; render() },
   sview(v) { ui.sview = v; render(); toTop() },
+  csort(v) { ui.csort = v; render() },
   pickStore(v) { switchStore(Number(v)) },
   toggleReward(v) { run(async () => { await api(`/company/stores/${ui.storeId}/rewards/${v}/toggle`, { method: 'POST' }); await loadStoreData() }) },
   removeLogo() { run(async () => { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ logo: null }) }); await loadCompany() }) },
@@ -803,7 +853,10 @@ const forms = {
     setTimeout(() => toast(d.comprasRecuperadas ? `¡Listo! Sumamos ${d.comprasRecuperadas} compra${d.comprasRecuperadas > 1 ? 's' : ''} que tenías pendientes` : '¡Listo! Tu email quedó verificado'), 0);
   },
 };
+function chartTip(e) { const h = e.target.closest?.('.chart [data-tip]'); if (!h) return; const t = h.closest('.chart').querySelector('.tip'); if (t) t.textContent = h.dataset.tip }
+document.addEventListener('pointerover', chartTip);
 document.addEventListener('click', e => {
+  chartTip(e);
   if (e.target.closest('[data-stop]') && !e.target.closest('[data-act]')) return;
   const el = e.target.closest('[data-act]'); if (!el) return;
   if (el.classList.contains('ov') && e.target !== el) return;
