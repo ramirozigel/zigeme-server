@@ -33,8 +33,9 @@ export function panelRoutes({ pool, config }) {
   async function currentStore(req, res) {
     const s = verify(config.sessionSecret, readCookie(req, 'zg_panel'));
     if (!s) { res.status(401).send(layout('Panel', '<section>Entrá desde el admin de tu tienda, en Mis aplicaciones → ZIGEME.</section>')); return null; }
-    const { rows: [store] } = await pool.query(`SELECT * FROM stores WHERE id = $1 AND status = 'active'`, [s.storeId]);
-    if (!store) { res.status(403).send(layout('Panel', '<section>La app no está instalada en esta tienda.</section>')); return null; }
+    const { rows: [store] } = await pool.query(`SELECT * FROM stores WHERE id = $1`, [s.storeId]);
+    if (store?.status === 'suspended') { res.status(403).send(layout('Panel', '<section>Tu tienda está suspendida en ZIGEME. Comunicate con nosotros para reactivarla.</section>')); return null; }
+    if (store?.status !== 'active') { res.status(403).send(layout('Panel', '<section>La app no está instalada en esta tienda.</section>')); return null; }
     return store;
   }
 

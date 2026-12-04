@@ -9,7 +9,9 @@ export async function upsertStore(pool, { platform, platformStoreId, accessToken
      VALUES ($1,$2,$3,$4,'active',NULL)
      ON CONFLICT (platform, platform_store_id)
      DO UPDATE SET access_token = EXCLUDED.access_token, scopes = EXCLUDED.scopes,
-                   status = 'active', uninstalled_at = NULL
+                   -- Una tienda suspendida por el administrador sigue suspendida aunque reinstale.
+                   status = CASE WHEN stores.suspended_at IS NOT NULL THEN 'suspended' ELSE 'active' END,
+                   uninstalled_at = NULL
      RETURNING *`,
     [platform, platformStoreId, accessToken, scopes],
   );
