@@ -22,6 +22,8 @@ export function companyRoutes({ pool, config }) {
   function auth(req) {
     const data = verify(config.sessionSecret, (req.headers.authorization || '').replace(/^Bearer /i, ''));
     if (!data?.companyId || data.kind !== 'company') throw httpError(401, 'Iniciá sesión como empresa');
+    // Modo soporte (el administrador entró como la tienda desde /admin): solo puede mirar.
+    if (data.soporte && req.method !== 'GET') throw httpError(403, 'Modo soporte: solo lectura. No se pueden hacer cambios.');
     return data.companyId;
   }
   async function ownStore(req) {
@@ -62,7 +64,8 @@ export function companyRoutes({ pool, config }) {
     const { rows: stores } = await pool.query(
       `SELECT id, name, url, platform, status, color, logo, welcome_coupon_pct::float AS "welcomePct", installed_at AS "installedAt"
        FROM stores WHERE company_id = $1 ORDER BY id`, [companyId]);
-    res.json({ empresa: c, tiendas: stores });
+    const data = verify(config.sessionSecret, (req.headers.authorization || '').replace(/^Bearer /i, ''));
+    res.json({ empresa: c, tiendas: stores, soporte: data?.soporte ? true : undefined });
   }));
 
   // Crear o cambiar el acceso con email y clave (para entrar sin pasar por Tienda Nube).
