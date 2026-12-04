@@ -117,11 +117,21 @@ export function tiendanubeRoutes({ pool, tn, config, log }) {
       if (ev.event === 'app/uninstalled') {
         await pool.query(
           `UPDATE stores SET status='uninstalled', access_token=NULL, uninstalled_at=now() WHERE id=$1`, [store.id]);
+      } else if (['app_subscription/updated', 'app/suspended', 'app/resumed'].includes(ev.event)) {
+        // Cobro por Tienda Nube. churn = dejó de pagar; phoenix = volvió a pagar.
+        const topic = ev.payload?.topic;
+        const estado = ev.event === 'app/suspended' ? 'suspended'
+          : ev.event === 'app/resumed' ? 'active'
+          : topic === 'churn' ? 'churn'
+          : ['phoenix', 'installed', 'plan_changed'].includes(topic) ? 'active' : null;
+        if (estado) {
+          await pool.query(`UPDATE stores SET tn_subscription = $2, tn_subscription_at = now() WHERE id = $1`, [store.id, estado]);
+        }
       } else if (ev.event === 'order/cancelled' && store.status !== 'uninstalled') {
         // También en tiendas suspendidas: una venta anulada siempre descuenta sus puntos.
         await reverseSale(pool, store, ev.resource_id);
-      } else if (store.status === 'active' && store.access_token) {
-        // Tiendas suspendidas: las ventas no suman puntos (el evento queda registrado igual).
+      } else if (store.status === 'active' && store.access_token && !['churn', 'suspended'].includes(store.tn_subscription)) {
+        // Tiendas suspendidas o con el abono impago: las ventas no suman puntos (el evento queda registrado igual).
         if (ev.event === 'order/paid') {
           // El webhook solo trae el id: se pide la orden completa a la API.
           const order = await tn.getOrder(storeForAdapter(store), ev.resource_id);
@@ -141,7 +151,7 @@ export function tiendanubeRoutes({ pool, tn, config, log }) {
   async function retryPending() {
     const { rows } = await pool.query(
       `SELECT id FROM webhook_events WHERE processed_at IS NULL AND platform = 'tiendanube'
-         AND event IN ('order/paid','order/cancelled','app/uninstalled')
+         AND event IN ('order/paid','order/cancelled','app/uninstalled','app_subscription/updated','app/suspended','app/resumed')
          AND received_at < now() - interval '1 minute' AND received_at > now() - interval '3 days'
        ORDER BY id LIMIT 50`);
     for (const { id } of rows) await processEvent(id).catch(() => {});

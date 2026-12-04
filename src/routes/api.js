@@ -168,7 +168,7 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
       `SELECT s.id, s.name, s.url, s.color, s.logo, s.platform, s.welcome_coupon_pct::float AS "welcomePct",
               CASE WHEN sp.active THEN json_build_object('minAmount', sp.min_amount::float, 'needed', sp.stamps_needed, 'title', sp.reward_title) END AS sellos
        FROM stores s LEFT JOIN stamp_programs sp ON sp.store_id = s.id
-       WHERE s.status = 'active' ORDER BY s.name`);
+       WHERE s.status = 'active' AND COALESCE(s.tn_subscription, 'active') = 'active' ORDER BY s.name`);
     res.json({ tiendas: rows });
   }));
 

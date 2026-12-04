@@ -11,14 +11,22 @@ main{max-width:760px;margin:0 auto;padding:20px 16px 60px}h1{font-size:1.7rem}h2
 .nota{background:#fff4cc;color:#22264b;border-radius:10px;padding:10px 14px;font-size:.9rem}a{color:inherit}</style></head>
 <body><header>ZIGEME</header><main><h1>${title}</h1>${body}</main></body></html>`;
 
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
 export function legalRoutes() {
   const r = express.Router();
   const contacto = () => process.env.SUPPORT_EMAIL || 'soporte@zigeme.com.ar';
+  // Responsable de los datos: se completa con variables de entorno (LEGAL_NAME, LEGAL_CUIT, LEGAL_ADDRESS).
+  const responsable = () => {
+    const { LEGAL_NAME: n, LEGAL_CUIT: c, LEGAL_ADDRESS: d } = process.env;
+    if (!n) return '';
+    return `<p>Responsable: <b>${esc(n)}</b>${c ? `, CUIT ${esc(c)}` : ''}${d ? `, con domicilio en ${esc(d)}` : ''}.</p>`;
+  };
 
   r.get('/privacidad', (req, res) => res.send(page('Política de privacidad', `
 <p class="nota">Versión preliminar del 3 de diciembre de 2026.</p>
 <h2>Quién es responsable de tus datos</h2>
-<p>ZIGEME es un programa de fidelización que funciona en tiendas online adheridas. Para consultas sobre tus datos escribinos a <a href="mailto:${contacto()}">${contacto()}</a>.</p>
+<p>ZIGEME es un programa de fidelización que funciona en tiendas online adheridas. Para consultas sobre tus datos escribinos a <a href="mailto:${contacto()}">${contacto()}</a>.</p>${responsable()}
 <h2>Qué datos guardamos</h2>
 <ul><li>Los que cargás al registrarte: nombre, DNI, email, fecha de nacimiento y clave (guardada cifrada).</li>
 <li>Los de tus compras en tiendas adheridas que nos envía cada tienda: email y DNI del comprador, monto, fecha y número de orden.</li>
@@ -51,7 +59,23 @@ export function legalRoutes() {
 <h2>Arrepentimiento de un canje</h2>
 <p>Tenés 10 días corridos desde el canje para pedir que lo anulemos, desde el <a href="/arrepentimiento">botón de arrepentimiento</a>, sin entrar a tu cuenta. Te damos un código de seguimiento en el momento y por email. Si el cupón no se usó, lo anulamos y te devolvemos los puntos. Para devolver un producto comprado en una tienda adherida, usá el botón de arrepentimiento de esa tienda.</p>
 <h2>Cambios y baja</h2>
-<p>Podemos cambiar estas condiciones avisándote antes. Podés darte de baja cuando quieras escribiendo a <a href="mailto:${contacto()}">${contacto()}</a>. Si una tienda deja ZIGEME, sus puntos y premios dejan de estar disponibles.</p>`)));
+<p>Podemos cambiar estas condiciones avisándote antes. Podés darte de baja cuando quieras escribiendo a <a href="mailto:${contacto()}">${contacto()}</a>. Si una tienda deja ZIGEME, sus puntos y premios dejan de estar disponibles.</p>${responsable()}
+<p>¿Tenés una tienda? Mirá los <a href="/terminos-comercios">términos para comercios</a>.</p>`)));
+
+  r.get('/terminos-comercios', (req, res) => res.send(page('Términos para comercios', `
+<p class="nota">Versión preliminar del 4 de diciembre de 2026.</p>
+<h2>El servicio</h2>
+<p>ZIGEME es un programa de fidelización para tiendas de Tiendanube. Al instalar la app, tu tienda suma puntos a tus clientes por cada compra pagada, les permite canjearlos por cupones de uso único que ZIGEME crea en tu tienda y aparece en la red de tiendas adheridas de la app ZIGEME.</p>
+<h2>Abono</h2>
+<p>El abono mensual se cobra a través de Tiendanube, en la factura de tu tienda, según el precio publicado en la Tienda de Aplicaciones. Para dejar de pagar, desinstalá la app. Si el abono queda impago, tus ventas dejan de sumar puntos y tu tienda deja de aparecer en la app hasta que se regularice. Los puntos que tus clientes ya ganaron se conservan.</p>
+<h2>Reglas del programa</h2>
+<ul><li>Cada compra pagada suma 1 punto cada $ 1.000, sin contar el envío. La tasa es igual para todas las tiendas.</li>
+<li>Vos definís los premios, la tarjeta de sellos y el cupón de bienvenida, y sos responsable de honrar los cupones que se crean en tu tienda.</li>
+<li>Las ventas que cargás a mano suman solo puntos de tu tienda.</li></ul>
+<h2>Datos de tus clientes</h2>
+<p>ZIGEME recibe de Tiendanube el email, el DNI y el monto de las órdenes para calcular los puntos. Los usa solo para prestar el servicio y no los comparte con otras tiendas. Al desinstalar la app, Tiendanube nos avisa y borramos los datos de compradores de tu tienda que no correspondan a socios registrados. Más detalle en la <a href="/privacidad">política de privacidad</a>.</p>
+<h2>Baja y cambios</h2>
+<p>Podés desinstalar ZIGEME cuando quieras desde tu admin de Tiendanube. Podemos cambiar estos términos avisándote con 30 días de anticipación. Consultas: <a href="mailto:${contacto()}">${contacto()}</a>.</p>${responsable()}`)));
 
   return r;
 }
