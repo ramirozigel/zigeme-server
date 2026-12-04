@@ -3,12 +3,12 @@
 import express from 'express';
 import { hashPassword, checkPassword, sign, verify, readCookie } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
-import { recordSale, httpError } from '../core/ledger.js';
+import { recordSale, httpError, storeForAdapter } from '../core/ledger.js';
 
 const TOKEN_TTL = 7 * 86400;
 const MAX_LOGO = 300 * 1024; // data URL
 
-export function companyRoutes({ pool, config }) {
+export function companyRoutes({ pool, config, adapterFor = () => null }) {
   const r = express.Router();
   r.use(express.json({ limit: '1mb' }));
 
@@ -204,10 +204,33 @@ export function companyRoutes({ pool, config }) {
     res.json({ ok: true });
   }));
 
+  // Catálogo de la tienda para elegir el producto de regalo. Necesita el permiso read_products.
+  async function catalogo(s, fn) {
+    const adapter = adapterFor(s.platform);
+    if (!adapter?.listProducts) throw httpError(400, 'Esta plataforma todavía no permite productos de regalo');
+    try {
+      return await fn(adapter, storeForAdapter(s));
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) {
+        throw httpError(409, 'Falta el permiso para ver tus productos. Tocá "Actualizar permisos" y aceptalo en Tienda Nube.');
+      }
+      throw e;
+    }
+  }
+
+  r.get('/stores/:id/products', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    const page = Math.min(50, Math.max(1, Number(req.query.page) || 1));
+    const productos = await catalogo(s, (a, st) => a.listProducts(st, { q, page }));
+    res.json({ productos });
+  }));
+
   r.get('/stores/:id/rewards', wrap(async (req, res) => {
     const s = await ownStore(req);
     const { rows } = await pool.query(
       `SELECT w.id, w.title, w.cost_points, w.coupon_type, w.coupon_value::float AS coupon_value, w.valid_days, w.active,
+              w.product_id, w.product_name, w.product_image, w.product_url, w.product_price::float AS product_price,
               (SELECT COUNT(*) FROM redemptions r WHERE r.reward_id = w.id AND r.status = 'issued')::int AS canjes
        FROM rewards w WHERE w.store_id = $1 ORDER BY w.active DESC, w.cost_points`, [s.id]);
     res.json({ premios: rows });
@@ -215,16 +238,33 @@ export function companyRoutes({ pool, config }) {
 
   r.post('/stores/:id/rewards', wrap(async (req, res) => {
     const s = await ownStore(req);
-    const { title, cost, type, value, validDays } = req.body;
-    if (!String(title || '').trim()) throw httpError(400, 'Poné un nombre al premio');
+    const { title, cost, type, value, validDays, productId } = req.body;
     if (!(Number(cost) > 0)) throw httpError(400, 'El costo en puntos tiene que ser mayor a 0');
+    const dias = Math.min(365, Math.max(1, Number(validDays) || 30));
+    if (type === 'product') {
+      // Producto de regalo: se guarda una foto del producto para mostrarlo; el precio se actualiza al canjear.
+      if (!/^\d{1,20}$/.test(String(productId || ''))) throw httpError(400, 'Elegí el producto que vas a regalar');
+      const p = await catalogo(s, (a, st) => a.getProduct(st, String(productId)).catch((e) => {
+        if (e.status === 404) throw httpError(404, 'No encontramos ese producto en tu tienda');
+        throw e;
+      }));
+      if (!(p.price > 0)) throw httpError(400, 'Ese producto no tiene precio cargado');
+      const nombre = String(title || '').trim() || `${p.name} de regalo`;
+      const { rows: [w] } = await pool.query(
+        `INSERT INTO rewards (store_id, title, cost_points, coupon_type, coupon_value, valid_days,
+                              product_id, product_name, product_image, product_url, product_price)
+         VALUES ($1,$2,$3,'absolute',$4,$5,$6,$7,$8,$9,$4) RETURNING id`,
+        [s.id, nombre.slice(0, 120), Math.round(Number(cost)), p.price, dias, p.id, p.name.slice(0, 200), p.image, p.url]);
+      return res.status(201).json({ id: w.id });
+    }
+    if (!String(title || '').trim()) throw httpError(400, 'Poné un nombre al premio');
     if (!['percentage', 'absolute', 'shipping'].includes(type)) throw httpError(400, 'Tipo de premio inválido');
     if (type !== 'shipping' && !(Number(value) > 0)) throw httpError(400, 'Poné el valor del descuento');
     if (type === 'percentage' && Number(value) > 100) throw httpError(400, 'El porcentaje no puede pasar de 100');
     const { rows: [w] } = await pool.query(
       `INSERT INTO rewards (store_id, title, cost_points, coupon_type, coupon_value, valid_days) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
       [s.id, String(title).trim().slice(0, 120), Math.round(Number(cost)), type, type === 'shipping' ? null : Number(value),
-       Math.min(365, Math.max(1, Number(validDays) || 30))]);
+       dias]);
     res.status(201).json({ id: w.id });
   }));
 
