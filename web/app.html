@@ -241,12 +241,36 @@ button.li { cursor: pointer } button.li:hover { background: var(--sunk) }
 .screen .home-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px }
 
 /* Tarjetas para la wallet */
-.lvl { display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; font-weight: 800; padding: 2px 9px; border-radius: 99px; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; vertical-align: middle }
-.lvl.bronce { background: #b8733f; color: #fff } .lvl.gold { background: #e0a800; color: #22264b } .lvl.platinum { background: #7d869c; color: #fff } .lvl.zafiro { background: #1f4fbf; color: #fff }
+.lvl { display: inline-flex; align-items: center; gap: 4px; font-size: 0.7rem; font-weight: 800; padding: 3px 9px 3px 5px; border-radius: 99px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; vertical-align: middle; box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 1px 2px rgb(0 0 0 / .18) }
+.lvl svg { width: 14px; height: 14px; flex: none }
+.lvl.bronce, .lv-bronce { background: linear-gradient(135deg, #7a4019, #c07a43 45%, #eab084 62%, #9a5527); color: #fff }
+.lvl.gold, .lv-gold { background: linear-gradient(135deg, #9a6b00, #e0a800 40%, #ffe48a 62%, #c49000); color: #2b1d00 }
+.lvl.platinum, .lv-platinum { background: linear-gradient(135deg, #4f5768, #9aa3b5 40%, #eef1f6 62%, #808aa0); color: #1b1f2b }
+.lvl.zafiro, .lv-zafiro { background: linear-gradient(135deg, #061a55, #1f4fbf 45%, #6b98ff 66%, #0d2f8a); color: #fff }
 label.f .lvl { justify-self: start; margin-bottom: 2px }
-.lvlcard { gap: 12px } .lvlcard .lsteps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px }
-.lvlcard .lsteps span { border-radius: 12px; padding: 8px 6px; text-align: center; font-size: 0.72rem; background: var(--sunk); color: var(--muted); font-weight: 600; display: grid; gap: 2px }
-.lvlcard .lsteps span b { font-size: 0.78rem; color: var(--ink) } .lvlcard .lsteps span.on { outline: 2px solid var(--ink) }
+/* Tarjeta de nivel: como una tarjeta de metal del nivel actual */
+.lvlcard { border-radius: 22px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 10px 24px rgb(21 23 46 / .12) }
+.lvlhero { position: relative; padding: 18px; display: grid; gap: 10px; overflow: hidden; isolation: isolate }
+.lvlhero::after { content: ''; position: absolute; inset: -40% -20%; background: linear-gradient(115deg, transparent 38%, rgb(255 255 255 / .28) 48%, transparent 58%); z-index: -1; pointer-events: none }
+.lvlhero.lv-none { background: var(--sun-soft); color: var(--ink) } .lv-none .ltop svg { filter: grayscale(1) drop-shadow(0 3px 6px rgb(0 0 0 / .15)); opacity: .6 }
+.lvlhero .ltop { display: flex; align-items: center; gap: 14px }
+.lvlhero .ltop svg { width: 58px; height: 58px; flex: none; filter: drop-shadow(0 3px 6px rgb(0 0 0 / .25)) }
+.lvlhero .lk { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; opacity: .85; display: block }
+.lvlhero .ln { font-size: 1.7rem; font-weight: 800; line-height: 1.05; letter-spacing: .02em; text-transform: uppercase; display: block }
+.lvlhero .lt { font-size: 0.88rem; line-height: 1.4 }
+.lvlhero .lbar { height: 10px; border-radius: 99px; background: rgb(0 0 0 / .18); overflow: hidden }
+.lvlhero .lbar i { display: block; height: 100%; border-radius: 99px; background: rgb(255 255 255 / .92); box-shadow: 0 0 10px rgb(255 255 255 / .6) }
+.lv-gold .lbar, .lv-platinum .lbar { background: rgb(0 0 0 / .14) } .lv-gold .lbar i, .lv-platinum .lbar i { background: rgb(27 31 43 / .85); box-shadow: none }
+.lvlhero .lnums { display: flex; justify-content: space-between; gap: 8px; font-size: 0.75rem; font-weight: 700; opacity: .9 }
+.lsteps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 14px 10px 12px; position: relative }
+.lsteps::before { content: ''; position: absolute; left: 12.5%; right: 12.5%; top: 34px; height: 3px; background: var(--line); border-radius: 99px }
+.lsteps .ls { display: grid; justify-items: center; gap: 3px; text-align: center; font-size: 0.7rem; color: var(--muted); font-weight: 600; position: relative }
+.lsteps .ls svg { width: 40px; height: 40px; background: var(--surface); border-radius: 50% }
+.lsteps .ls b { font-size: 0.76rem; color: var(--ink); text-transform: uppercase; letter-spacing: .04em }
+.lsteps .ls.lock svg { filter: grayscale(1); opacity: .45 }
+.lsteps .ls.lock b { color: var(--muted) }
+.lsteps .ls.on svg { width: 48px; height: 48px; margin-top: -4px; box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--ink) }
+.lvlcard .lfoot { padding: 0 16px 14px; font-size: 0.75rem; color: var(--muted); text-align: center }
 .stampcard { border-radius: 20px; padding: 18px; display: grid; gap: 12px; background: var(--sun); color: #22264b; box-shadow: 0 10px 24px rgb(21 23 46 / 0.14) }
 .stampcard .st-top { display: flex; align-items: center; gap: 10px; justify-content: space-between }
 .stampcard .st-top b { font-weight: 800; font-size: 1.05rem }
@@ -431,23 +455,36 @@ const ptsIn = id => (D.saldos.find(x => x.store_id === id) || {}).points || 0;
 const myStores = () => D.stores.filter(s => D.saldos.some(x => x.store_id === s.id));
 const storeById = id => D.stores.find(s => s.id === id);
 const LVL = { bronce: 'Bronce', gold: 'Gold', platinum: 'Platinum', zafiro: 'Zafiro' };
-const lvlChip = k => k ? `<span class="lvl ${k}">${LVL[k]}</span>` : '';
+// Medalla de cada nivel: una gema facetada sobre una moneda del color del nivel.
+const LVL_COL = { bronce: ['#7a4019', '#c07a43', '#f0bf96'], gold: ['#9a6b00', '#e0a800', '#fff0b0'], platinum: ['#4f5768', '#9aa3b5', '#ffffff'], zafiro: ['#061a55', '#1f4fbf', '#8fb2ff'] };
+function medal(k) {
+  const [a, b, c] = LVL_COL[k] || LVL_COL.bronce, id = 'md-' + k;
+  return `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c}"/><stop offset=".45" stop-color="${b}"/><stop offset="1" stop-color="${a}"/></linearGradient></defs>
+    <circle cx="24" cy="24" r="22" fill="url(#${id})"/><circle cx="24" cy="24" r="18" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.5"/>
+    <path d="M15 19 19 13h10l4 6-9 16z" fill="#fff" fill-opacity=".9"/><path d="M15 19h18M19 13l5 6 5-6M24 19v16" fill="none" stroke="${a}" stroke-opacity=".55" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+}
+const lvlChip = k => k ? `<span class="lvl ${k}">${medal(k)}${LVL[k]}</span>` : '';
+// Tarjeta del nivel: nivel actual grande con su color, progreso al siguiente y la escalera de los 4 niveles.
+function levelBlock({ storeName, months, mins, nivel, siguiente, falta, gastado }) {
+  const keys = Object.keys(LVL), idx = nivel ? keys.indexOf(nivel) : -1, desde = nivel ? mins[nivel] : 0;
+  const pct = siguiente ? Math.max(3, Math.min(100, Math.round((gastado - desde) / Math.max(1, mins[siguiente] - desde) * 100))) : 100;
+  return `<section class="lvlcard">
+    <div class="lvlhero ${nivel ? 'lv-' + nivel : 'lv-none'}">
+      <div class="ltop">${medal(nivel || 'bronce')}<div><span class="lk">Tu nivel en ${esc(storeName)}</span><span class="ln">${nivel ? LVL[nivel] : 'Sin nivel'}</span></div></div>
+      <span class="lt">${nivel ? `Gastaste <b>${ars(gastado)}</b> en ${mesesTxt(months)}.` : 'Con tu primera compra entrás como <b>Bronce</b>.'} ${nivel && siguiente ? `Te faltan <b>${ars(falta)}</b> para ser <b>${LVL[siguiente]}</b>.` : nivel ? '¡Llegaste al nivel más alto!' : ''}</span>
+      ${nivel && siguiente ? `<div class="lbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Progreso a ${LVL[siguiente]}"><i style="width:${pct}%"></i></div><div class="lnums"><span>${LVL[nivel]}</span><span>${LVL[siguiente]} · ${ars(mins[siguiente])}</span></div>` : ''}
+    </div>
+    <div class="lsteps">${keys.map((k, i) => `<div class="ls ${i === idx ? 'on' : i > idx ? 'lock' : ''}">${medal(k)}<b>${LVL[k]}</b><span>${k === 'bronce' ? '1ª compra' : ars(mins[k])}</span></div>`).join('')}</div>
+    <p class="lfoot">Se calcula con tus compras en ${mesesTxt(months)}, sin contar el envío.</p>
+  </section>`;
+}
 const levelIn = id => D.levels.find(x => x.storeId === id) || null;
 const mesesTxt = m => m === 1 ? 'el último mes' : `los últimos ${m} meses`;
 // Tarjeta del nivel en una marca: nivel actual, cuánto falta para el siguiente y los 4 escalones.
 function levelCard(s) {
   const t = s.niveles, l = levelIn(s.id);
   if (!t || !l) return '';
-  const mins = { bronce: 0, gold: t.gold, platinum: t.platinum, zafiro: t.zafiro };
-  const sig = l.siguiente, desde = l.nivel ? mins[l.nivel] : 0;
-  const pct = sig ? Math.max(3, Math.min(100, Math.round((l.gastado - desde) / Math.max(1, mins[sig] - desde) * 100))) : 100;
-  return `<section class="card lvlcard">
-    <div class="head"><div class="stack" style="gap:2px"><span class="eyebrow">Tu nivel en ${esc(s.name)}</span><h3 style="margin:0">${l.nivel ? lvlChip(l.nivel) : 'Todavía sin nivel'}</h3></div></div>
-    <span class="small">${l.nivel ? `Gastaste <b>${ars(l.gastado)}</b> en ${mesesTxt(t.months)}.` : `Con tu primera compra sos Bronce.`} ${sig && l.nivel ? `Te faltan <b>${ars(l.falta)}</b> para ser ${LVL[sig]}.` : l.nivel ? '¡Estás en el nivel más alto!' : ''}</span>
-    ${sig && l.nivel ? progBar(pct, `Progreso a ${LVL[sig]}`) : ''}
-    <div class="lsteps">${Object.keys(LVL).map(k => `<span class="${l.nivel === k ? 'on' : ''}"><b>${LVL[k]}</b>${k === 'bronce' ? 'Primera compra' : 'Desde ' + ars(mins[k])}</span>`).join('')}</div>
-    <span class="small muted">Se calcula con tus compras en ${mesesTxt(t.months)}, sin contar el envío.</span>
-  </section>`;
+  return levelBlock({ storeName: s.name, months: t.months, mins: { bronce: 0, gold: t.gold, platinum: t.platinum, zafiro: t.zafiro }, ...l });
 }
 const stampsIn = id => (D.stamps.find(x => x.storeId === id) || {}).have || 0;
 // Próximo premio: el más barato que todavía no alcanza. "listo" es el mejor que ya puede canjear.
