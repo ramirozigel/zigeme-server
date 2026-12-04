@@ -11,7 +11,8 @@ import crypto from 'node:crypto';
 import { sign, readCookie, hashPassword, checkPassword } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { enSegundoPlano } from '../core/background.js';
-import { baseUrlFor } from './password.js';
+import { baseUrlFor, crearLinkDeClave, RESET_TTL_MIN } from './password.js';
+import { claimPendingPurchases } from '../core/ledger.js';
 
 export const ADMIN_LINK_MIN = 15;
 const SESSION_HOURS = 8;
@@ -30,6 +31,7 @@ const pesos = (n) => '$ ' + nf(n);
 const TZ = 'America/Argentina/Buenos_Aires';
 const fecha = (d) => (d ? new Date(d).toLocaleDateString('es-AR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' }) : '—');
 const fechaHora = (d) => (d ? new Date(d).toLocaleString('es-AR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+const fechaISO = (d) => (d instanceof Date ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : String(d || '').slice(0, 10));
 const hoyAR = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ }); // YYYY-MM-DD
 
 const ESTADO = { active: ['Activa', 'ok'], suspended: ['Suspendida', 'mal'], uninstalled: ['Desinstalada', 'gris'] };
@@ -37,7 +39,7 @@ const PAGO = { prueba: 'Período de prueba', al_dia: 'Al día', debe: 'Debe', si
 const MOTIVO = { purchase: 'Compra', reversal: 'Venta anulada', redemption: 'Canje', birthday: 'Cumpleaños', welcome: 'Bienvenida' };
 const ACCION = {
   login: 'Entró al panel', password: 'Cambió su clave', logout: 'Salió del panel', suspend: 'Suspendió la tienda', reactivate: 'Reactivó la tienda',
-  billing: 'Cambió el pago', impersonate: 'Entró como la tienda', view_person: 'Miró un socio',
+  billing: 'Cambió el pago', impersonate: 'Entró como la tienda', view_person: 'Miró un socio', edit_person: 'Corrigió datos de un socio', send_reset: 'Mandó link para cambiar la clave',
 };
 const PLATAFORMA = { tiendanube: 'Tienda Nube', shopify: 'Shopify' };
 
@@ -155,6 +157,12 @@ export function adminRoutes({ pool, config, mailer, log = console }) {
   const errorMsg = (t) => `<div class="error">${t}</div>`;
   const okMsg = (t) => `<div class="ok-msg">${t}</div>`;
   const linkBase = (req) => (adminHost() ? `https://${adminHost()}` : baseUrlFor(req, config));
+  // Links para clientes y comercios: siempre el dominio público (nunca la dirección del panel).
+  const publicBase = (req) => (adminHost() ? config.appUrl : baseUrlFor(req, config));
+  async function mandarLinkDeClave(req, kind, accountId, email) {
+    const link = await crearLinkDeClave(pool, kind, accountId, publicBase(req));
+    await mailer.sendReset(email, link, RESET_TTL_MIN);
+  }
 
   function loginPage(msg = '') {
     if (!admins().length) {
@@ -409,7 +417,9 @@ ${suspendida ? `<div class="aviso"><b>Suspendida el ${fechaHora(s.suspended_at)}
 <p class="nota">Abre el panel del comercio tal como lo ve él, en modo <b>solo lectura</b> y por 1 hora. Queda anotado en el registro.</p>
 <div class="acciones">
 <form method="post" action="/admin/tiendas/${s.id}/entrar"><button class="sol" ${s.company_id ? '' : 'disabled'}>Entrar como la tienda</button></form>
+${s.login_email ? `<form method="post" action="/admin/tiendas/${s.id}/clave"><button>Mandar link para cambiar la clave</button></form>` : ''}
 </div>
+<p class="nota">${s.login_email ? `El link llega a ${esc(s.login_email)}, vence en 1 hora y sirve una sola vez.` : 'La empresa todavía no creó email y clave: entra desde el admin de Tienda Nube.'}</p>
 <h2 style="margin-top:20px">${suspendida ? 'Reactivar' : 'Suspender'}</h2>
 ${suspendida
     ? `<form class="linea" method="post" action="/admin/tiendas/${s.id}/reactivar"><button>Reactivar la tienda</button></form>
@@ -544,12 +554,15 @@ ${pendientes.map((v) => `<tr><td>${fechaHora(v.created_at)}</td><td><a href="/ad
        SELECT k.created_at, s.name, k.title || ' (tarjeta de sellos)', k.coupon_code, k.status, k.used_at, NULL FROM stamp_cards k
          JOIN stores s ON s.id = k.store_id WHERE k.person_id = $1
        ORDER BY created_at DESC LIMIT 100`, [id]);
+    const { rows: cambios } = await pool.query(
+      `SELECT * FROM admin_audit WHERE person_id = $1 AND action = 'edit_person' ORDER BY id DESC LIMIT 20`, [id]);
     const zig = saldos.find((x) => x.store_id == null)?.saldo || 0;
+    const msg = req.query.ok ? `<div class="ok-msg">${esc(req.query.ok)}</div>` : req.query.error ? `<div class="error">${esc(req.query.error)}</div>` : '';
     const nombre = (x) => (x.store_id == null ? 'ZIGEME (generales)' : `<a href="/admin/tiendas/${x.store_id}">${esc(x.name || 'Tienda')}</a>${x.status !== 'active' ? ' ' + chip(ESTADO[x.status]?.[0] || x.status, 'gris') : ''}`);
     const estadoCupon = (c) => (c.status === 'failed' ? chip('Falló', 'mal') : c.status === 'pending' ? chip('Pendiente', 'gris') : c.used_at ? chip(`Usado el ${fecha(c.used_at)}`, 'ok') : chip('Sin usar', 'gris'));
-    res.send(layout('Socios', `<p class="nota"><a href="/admin/socios">← Buscar socios</a></p>
+    res.send(layout('Socios', `${msg}<p class="nota"><a href="/admin/socios">← Buscar socios</a></p>
 <h1>${esc(p.name || p.email)}</h1>
-<p class="sub">${esc(p.email)} ${p.email_verified ? chip('Email verificado', 'ok') : chip('Email sin verificar', 'mal')} · DNI ${esc(p.dni)} · nació el ${fecha(p.birth_date)} · registrada el ${fecha(p.created_at)}</p>
+<p class="sub">${esc(p.email)} ${p.email_verified ? chip('Email verificado', 'ok') : chip('Email sin verificar', 'mal')} · DNI ${esc(p.dni)} · nació el ${fecha(fechaISO(p.birth_date) + 'T12:00:00')} · registrada el ${fecha(p.created_at)}</p>
 <div class="kpis"><div class="kpi sol"><span>Puntos ZIGEME</span><b>${nf(zig)}</b></div>
 <div class="kpi"><span>Tiendas donde tiene puntos</span><b>${nf(saldos.filter((x) => x.store_id != null).length)}</b></div>
 <div class="kpi"><span>Cupones</span><b>${nf(cupones.length)}</b></div></div>
@@ -564,7 +577,90 @@ ${movs.map((m) => `<tr><td>${fechaHora(m.created_at)}</td><td>${m.store_id == nu
 </table></div></section>
 <section><h2>Cupones</h2><div class="tabla"><table><tr><th>Fecha</th><th>Tienda</th><th>Premio</th><th>Código</th><th>Estado</th></tr>
 ${cupones.map((c) => `<tr><td>${fechaHora(c.created_at)}</td><td>${esc(c.tienda)}</td><td>${esc(c.title)}${c.error ? `<div class="nota">${esc(c.error)}</div>` : ''}</td><td><code>${esc(c.code || '—')}</code></td><td>${estadoCupon(c)}</td></tr>`).join('') || '<tr><td colspan="5">Todavía no canjeó nada.</td></tr>'}
-</table></div></section>`, req.admin));
+</table></div></section>
+<section><h2>Clave</h2>
+<p class="nota">Si el cliente no puede entrar, mandale el link para elegir una clave nueva. Llega a ${esc(p.email)}, vence en 1 hora y sirve una sola vez. No ves ni elegís su clave.</p>
+<form method="post" action="/admin/socios/${p.id}/clave"><button>Mandar link para cambiar la clave</button></form></section>
+<section><h2>Corregir datos</h2>
+<p class="nota">Para cuando un cliente llama porque se equivocó al registrarse. Si cambiás el email, tiene que volver a verificarlo en la app y le avisamos al email anterior. Todo queda en el registro.</p>
+<form method="post" action="/admin/socios/${p.id}/datos" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end">
+<label>Nombre<input name="name" maxlength="80" value="${esc(p.name || '')}"></label>
+<label>Email<input name="email" type="email" required value="${esc(p.email)}"></label>
+<label>DNI<input name="dni" inputmode="numeric" required value="${esc(p.dni)}"></label>
+<label>Fecha de nacimiento<input name="birthDate" type="date" required value="${esc(fechaISO(p.birth_date))}"></label>
+<label style="grid-column:1/-1">Motivo del cambio<input name="motivo" required maxlength="200" placeholder="Ej.: llamó por teléfono, había puesto mal el DNI"></label>
+<div><button>Guardar cambios</button></div></form>
+${cambios.length ? `<h2 style="margin-top:20px">Cambios anteriores</h2>${tablaRegistro(cambios)}` : ''}</section>`, req.admin));
+  }));
+
+  // Corregir datos de un socio (nombre, email, DNI, fecha de nacimiento).
+  r.post('/admin/socios/:id/datos', requireAdmin(async (req, res) => {
+    const id = Number(req_id(req.params.id));
+    const volver = (k, t) => res.redirect(303, `/admin/socios/${id}?${k}=` + encodeURIComponent(t));
+    const { rows: [p] } = await pool.query(`SELECT * FROM people WHERE id = $1`, [id]);
+    if (!p) return res.status(404).send(layout('Socios', '<div class="error">Esa persona no existe.</div>', req.admin));
+    const name = String(req.body.name || '').trim().slice(0, 80) || null;
+    const email = normalizarEmail(req.body.email);
+    const dni = normalizarDni(req.body.dni);
+    const birthDate = String(req.body.birthDate || '');
+    const motivo = String(req.body.motivo || '').trim().slice(0, 200);
+    if (!motivo) return volver('error', 'Poné el motivo del cambio.');
+    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return volver('error', 'El email no es válido.');
+    if (!dni) return volver('error', 'El DNI no es válido (tiene que tener entre 6 y 9 números).');
+    const nac = new Date(birthDate + 'T12:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || isNaN(nac)) return volver('error', 'La fecha de nacimiento no es válida.');
+    if ((Date.now() - nac.getTime()) / (365.25 * 86400000) < 18) return volver('error', 'Tiene que ser mayor de 18 años.');
+
+    const antes = { nombre: p.name || '', email: p.email, dni: p.dni, nacimiento: fechaISO(p.birth_date) };
+    const despues = { nombre: name || '', email, dni, nacimiento: birthDate };
+    const cambios = Object.keys(antes).filter((k) => antes[k] !== despues[k]);
+    if (!cambios.length) return volver('ok', 'No había nada para cambiar.');
+
+    const { rows: [otro] } = await pool.query(
+      `SELECT id, email = $2 AS mismo_email FROM people WHERE id <> $1 AND (email = $2 OR dni = $3) LIMIT 1`, [id, email, dni]);
+    if (otro) return volver('error', `${otro.mismo_email ? 'Ese email' : 'Ese DNI'} ya es de otra cuenta (socio ${otro.id}). Revisá con el cliente antes de cambiarlo.`);
+
+    const cambiaEmail = cambios.includes('email');
+    await pool.query(
+      `UPDATE people SET name = $2, email = $3, dni = $4, birth_date = $5,
+              email_verified = CASE WHEN $6 THEN false ELSE email_verified END WHERE id = $1`,
+      [id, name, email, dni, birthDate, cambiaEmail]);
+    if (cambiaEmail) await pool.query(`UPDATE email_codes SET used_at = now() WHERE person_id = $1 AND used_at IS NULL`, [id]);
+    const detalle = { motivo };
+    for (const k of cambios) detalle[k] = `${antes[k] || '(vacío)'} → ${despues[k] || '(vacío)'}`;
+    await audit(req, 'edit_person', { personId: id, detail: detalle });
+
+    // Si el DNI corregido tiene compras con puntos pendientes, se acreditan ahora (si el email ya está verificado).
+    let recuperadas = 0;
+    if (cambios.includes('dni') && !cambiaEmail && p.email_verified) recuperadas = await claimPendingPurchases(pool, id, { email, dni });
+    if (cambiaEmail) enSegundoPlano(mailer.sendEmailChanged(p.email, email), log, 'No se pudo avisar el cambio de email');
+    volver('ok', 'Datos guardados.'
+      + (cambiaEmail ? ' El email nuevo tiene que verificarse: la app le va a pedir el código cuando entre. Le avisamos al email anterior.' : '')
+      + (recuperadas ? ` Se acreditaron ${recuperadas} compra${recuperadas === 1 ? '' : 's'} pendiente${recuperadas === 1 ? '' : 's'} con ese DNI.` : ''));
+  }));
+
+  r.post('/admin/socios/:id/clave', requireAdmin(async (req, res) => {
+    const id = Number(req_id(req.params.id));
+    const { rows: [p] } = await pool.query(`SELECT id, email FROM people WHERE id = $1`, [id]);
+    if (!p) return res.status(404).send(layout('Socios', '<div class="error">Esa persona no existe.</div>', req.admin));
+    try { await mandarLinkDeClave(req, 'person', p.id, p.email); } catch (e) {
+      log.error('No se pudo mandar el link de clave', e.message);
+      return res.redirect(303, `/admin/socios/${id}?error=` + encodeURIComponent('No se pudo mandar el email. Probá de nuevo en unos minutos.'));
+    }
+    await audit(req, 'send_reset', { personId: id, detail: { email: p.email } });
+    res.redirect(303, `/admin/socios/${id}?ok=` + encodeURIComponent(`Le mandamos el link a ${p.email}. Vence en 1 hora.`));
+  }));
+
+  r.post('/admin/tiendas/:id/clave', requireAdmin(async (req, res) => {
+    const s = await storeById(req.params.id);
+    if (!s) return res.status(404).send(layout('Tiendas', '<div class="error">Esa tienda no existe.</div>', req.admin));
+    if (!s.login_email) return res.redirect(303, `/admin/tiendas/${s.id}?error=` + encodeURIComponent('La empresa no tiene email de acceso.'));
+    try { await mandarLinkDeClave(req, 'company', s.company_id, s.login_email); } catch (e) {
+      log.error('No se pudo mandar el link de clave', e.message);
+      return res.redirect(303, `/admin/tiendas/${s.id}?error=` + encodeURIComponent('No se pudo mandar el email. Probá de nuevo en unos minutos.'));
+    }
+    await audit(req, 'send_reset', { storeId: s.id, detail: { email: s.login_email } });
+    res.redirect(303, `/admin/tiendas/${s.id}?ok=` + encodeURIComponent(`Le mandamos el link a ${s.login_email}. Vence en 1 hora.`));
   }));
 
   /* ---------- Registro ---------- */

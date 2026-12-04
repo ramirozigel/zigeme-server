@@ -34,6 +34,15 @@ export function createMailer({ apiKey, from, fetchImpl = fetch }) {
         `Tu código para entrar al panel de administrador de ZIGEME es ${code}. Vence en 10 minutos.\n\nSi no fuiste vos, alguien sabe tu clave: cambiala desde "Crear o cambiar mi clave".`,
         adminCodeHtml(code));
     },
+    // Aviso al email anterior cuando el administrador corrige el email de un socio.
+    async sendEmailChanged(to, nuevo) {
+      if (testMode) { console.warn(`[admin] Aviso de cambio de email a ${to}`); return {}; }
+      const oculto = String(nuevo).replace(/^(.).*(@.*)$/, '$1***$2');
+      return send(to, 'Cambiamos el email de tu cuenta ZIGEME',
+        `A pedido tuyo, cambiamos el email de tu cuenta ZIGEME a ${oculto}. Desde ahora entrá con ese email o con tu DNI.\n\nSi no lo pediste vos, respondé este mensaje.`,
+        shell(`<tr><td style="padding-top:18px;font-size:16px">A pedido tuyo, cambiamos el email de tu cuenta ZIGEME a <b>${escHtml(oculto)}</b>.</td></tr>
+<tr><td style="padding-top:12px;font-size:14px;color:#74789a">Desde ahora entrá con ese email o con tu DNI. Si no lo pediste vos, respondé este mensaje.</td></tr>`));
+    },
     async sendAdminPasswordLink(to, link, minutes) {
       if (testMode) { console.warn(`[admin] Link de clave para ${to}: ${link}`); return {}; }
       return send(to, 'Creá tu clave del panel de ZIGEME',
