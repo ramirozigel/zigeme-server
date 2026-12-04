@@ -23,6 +23,15 @@ Servidor Node.js + Postgres que conecta ZIGEME con las tiendas.
 | URL Customers Data Request | `https://TU-SERVIDOR/webhooks/tiendanube/customers-data-request` |
 | Permisos (scopes) | `read_orders`, `read_customers`, `write_coupons` |
 
+## Publicarlo en Vercel (recomendado)
+1. En [Vercel](https://vercel.com): **Add New → Project** y elegí este repositorio. No hay que tocar nada de la configuración: la lee de `vercel.json`.
+2. En el proyecto: **Storage → Create Database → Neon** (Postgres gratis) y conectala al proyecto. Eso completa `DATABASE_URL` sola. Las tablas se crean solas al primer pedido.
+3. En **Settings → Environment Variables** cargá: `TIENDANUBE_APP_ID` (56032), `TIENDANUBE_CLIENT_SECRET` (solo ahí), `CONTACT_EMAIL`, `SESSION_SECRET` (una clave larga al azar), `CRON_SECRET` (otra clave larga al azar), y si ya están, `RESEND_API_KEY` y `EMAIL_FROM`. `APP_URL` es opcional: si falta, se usa la dirección de producción del proyecto.
+4. **Deployments → Redeploy** para que tome las variables, y abrí `https://TU-PROYECTO.vercel.app/health`.
+5. Dominio: **Settings → Domains → zigeme.com.ar**, y en Cloudflare cambiar los registros que indique Vercel (DNS only, nube gris).
+
+Cómo funciona en Vercel: `api/index.js` arma el mismo servidor Express y `vercel.json` le manda todas las direcciones. Los webhooks se guardan, se responde enseguida y se procesan con `waitUntil` (Vercel no corta la función hasta que termina). El reintento de webhooks fallidos corre en cada webhook nuevo y además una vez por día con el cron de `vercel.json` (el plan gratis no permite cron más seguido). `helpers: false` es necesario para que la firma de los webhooks se verifique sobre el cuerpo original.
+
 ## Publicarlo en Render
 1. En [Render](https://render.com): **New → Blueprint** y elegí este repositorio. Usa `render.yaml` y crea el servidor y la base de datos.
 2. Render te pide dos datos: `TIENDANUBE_CLIENT_SECRET` (copialo del Portal de Partners y pegalo solo ahí) y `CONTACT_EMAIL`.

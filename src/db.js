@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export function createPool(databaseUrl) {
+export function createPool(databaseUrl, opciones = {}) {
   const ssl = /localhost|127\.0\.0\.1/.test(databaseUrl) ? false : { rejectUnauthorized: false };
-  return new pg.Pool({ connectionString: databaseUrl, ssl });
+  return new pg.Pool({ connectionString: databaseUrl, ssl, ...opciones });
 }
 
 export async function migrate(pool) {

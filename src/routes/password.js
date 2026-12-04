@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { hashPassword, sign } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { httpError } from '../core/ledger.js';
+import { enSegundoPlano } from '../core/background.js';
 
 export const RESET_TTL_MIN = 60;
 const PERSON_TTL = 30 * 86400;
@@ -18,7 +19,8 @@ const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('h
 // (por ejemplo, alguien que lo falsifica), se usa APP_URL. Se pueden sumar más con PUBLIC_HOSTS.
 function allowedHosts(config) {
   const hosts = new Set(['zigeme.com.ar', 'www.zigeme.com.ar']);
-  for (const u of [config.appUrl, process.env.RENDER_EXTERNAL_URL]) {
+  for (const u of [config.appUrl, process.env.RENDER_EXTERNAL_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]) {
     try { if (u) hosts.add(new URL(u).host.toLowerCase()) } catch {}
   }
   for (const h of (process.env.PUBLIC_HOSTS || '').split(',')) if (h.trim()) hosts.add(h.trim().toLowerCase());
@@ -82,7 +84,7 @@ export function passwordRoutes({ pool, config, mailer, log = console }) {
 
     if (mailer.testMode) return res.json({ ...done, ...(await mailer.sendReset(acc.email, link, RESET_TTL_MIN)) });
     // Se manda sin esperar, para que la respuesta tarde lo mismo exista o no la cuenta.
-    mailer.sendReset(acc.email, link, RESET_TTL_MIN).catch((e) => log.error('No se pudo mandar el email de clave', e.message));
+    enSegundoPlano(mailer.sendReset(acc.email, link, RESET_TTL_MIN), log, 'No se pudo mandar el email de clave');
     res.json(done);
   }));
 

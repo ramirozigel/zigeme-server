@@ -5,11 +5,18 @@ function required(name) {
   return v;
 }
 
+// En Vercel, la dirección de producción del proyecto (ej. zigeme.vercel.app o zigeme.com.ar).
+function vercelUrl() {
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return host ? `https://${host}` : null;
+}
+
 export function loadConfig() {
   return {
-    appUrl: (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || required('APP_URL')).replace(/\/$/, ''),
+    appUrl: (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || vercelUrl() || required('APP_URL')).replace(/\/$/, ''),
     port: Number(process.env.PORT || 3000),
-    databaseUrl: required('DATABASE_URL'),
+    // DATABASE_URL la completa sola la base de Neon conectada desde Vercel (o Render).
+    databaseUrl: process.env.DATABASE_URL || process.env.POSTGRES_URL || required('DATABASE_URL'),
     sessionSecret: required('SESSION_SECRET'),
     contactEmail: required('CONTACT_EMAIL'),
     email: {
