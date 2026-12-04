@@ -36,6 +36,18 @@ export function baseUrlFor(req, config) {
   return config.appUrl;
 }
 
+// Crea un link de "elegí una clave nueva" (1 hora, un solo uso) y anula los anteriores.
+// Lo usan "¿Olvidaste tu clave?" y el panel de administrador.
+export async function crearLinkDeClave(pool, kind, accountId, base) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  await pool.query(`UPDATE password_resets SET used_at = now() WHERE kind = $1 AND account_id = $2 AND used_at IS NULL`, [kind, accountId]);
+  await pool.query(
+    `INSERT INTO password_resets (kind, account_id, token_hash, expires_at) VALUES ($1,$2,$3, now() + ($4 || ' minutes')::interval)`,
+    [kind, accountId, hashToken(token), String(RESET_TTL_MIN)]);
+  // El token va después del "#": así no queda en los registros del servidor.
+  return `${base}/app#clave=${token}`;
+}
+
 export function passwordRoutes({ pool, config, mailer, log = console }) {
   const r = express.Router();
   r.use(express.json());
@@ -73,14 +85,7 @@ export function passwordRoutes({ pool, config, mailer, log = console }) {
       [kind, acc.id]);
     if (recent) return res.json(done);
 
-    const token = crypto.randomBytes(32).toString('base64url');
-    // Un link nuevo anula los anteriores.
-    await pool.query(`UPDATE password_resets SET used_at = now() WHERE kind = $1 AND account_id = $2 AND used_at IS NULL`, [kind, acc.id]);
-    await pool.query(
-      `INSERT INTO password_resets (kind, account_id, token_hash, expires_at) VALUES ($1,$2,$3, now() + ($4 || ' minutes')::interval)`,
-      [kind, acc.id, hashToken(token), String(RESET_TTL_MIN)]);
-    // El token va después del "#": así no queda en los registros del servidor.
-    const link = `${baseUrlFor(req, config)}/app#clave=${token}`;
+    const link = await crearLinkDeClave(pool, kind, acc.id, baseUrlFor(req, config));
 
     if (mailer.testMode) return res.json({ ...done, ...(await mailer.sendReset(acc.email, link, RESET_TTL_MIN)) });
     // Se manda sin esperar, para que la respuesta tarde lo mismo exista o no la cuenta.
