@@ -67,7 +67,11 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
     const { rows: [p] } = await pool.query(
       `INSERT INTO people (email, dni, name, password_hash, birth_date) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
       [email, dni, name, await hashPassword(password), birthDate]);
-    const sent = await sendCode(p.id, email);
+    // La cuenta ya quedó creada: si el email falla, no se corta el registro (se puede pedir el código de nuevo).
+    const sent = await sendCode(p.id, email).catch((e) => {
+      console.error('No se pudo mandar el código de verificación', e.message);
+      return { emailError: 'No pudimos mandarte el código. Tocá "Reenviar código" en unos minutos.' };
+    });
     res.status(201).json({ token: sign(config.sessionSecret, { personId: p.id }, TOKEN_TTL), emailVerified: false, ...sent });
   }));
 
@@ -103,6 +107,7 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
     const id = String(req.body.id || req.body.email || '').trim();
     const email = id.includes('@') ? normalizarEmail(id) : null;
     const dni = email ? null : normalizarDni(id);
+    if (!email && !dni) throw httpError(400, 'Escribí tu DNI o tu email');
     const { rows: [p] } = await pool.query(
       `SELECT id, password_hash, email_verified FROM people WHERE email = $1 OR dni = $2`, [email, dni]);
     if (!p || !(await checkPassword(req.body.password || '', p.password_hash))) {

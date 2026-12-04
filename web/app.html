@@ -1012,7 +1012,7 @@ const forms = {
   async login(f) { const d = await api('/sessions', { method: 'POST', body: JSON.stringify({ id: f.id.value, password: f.password.value }) }); setToken(d.token); await loadAll() },
   async signup(f) {
     const body = { dni: f.dni.value, name: f.name.value, birthDate: f.birthDate.value, email: f.email.value, password: f.password.value, acceptsPrivacy: f.acceptsPrivacy.checked };
-    const d = await api('/people', { method: 'POST', body: JSON.stringify(body) }); setToken(d.token); ui.testCode = d.testCode || null; await loadAll();
+    const d = await api('/people', { method: 'POST', body: JSON.stringify(body) }); setToken(d.token); ui.testCode = d.testCode || null; await loadAll(); if (d.emailError) toast(d.emailError);
   },
   async verify(f) {
     const d = await api('/people/verify', { method: 'POST', body: JSON.stringify({ code: f.code.value }) });
