@@ -3,6 +3,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { upsertStore, findStore, storeForAdapter, recordSale, reverseSale } from '../core/ledger.js';
 import { sign, verify, readCookie } from '../core/auth.js';
+import { enSegundoPlano } from '../core/background.js';
 
 export function tiendanubeRoutes({ pool, tn, config, log }) {
   const r = express.Router();
@@ -70,7 +71,8 @@ export function tiendanubeRoutes({ pool, tn, config, log }) {
        VALUES ('tiendanube',$1,$2,$3,$4) RETURNING id`,
       [payload.event, String(payload.store_id), payload.id != null ? String(payload.id) : null, payload]);
     res.status(200).end();
-    processEvent(ev.id).catch((e) => log.error('Error procesando webhook', ev.id, e.message));
+    // De paso reintenta los que hayan fallado antes (en Vercel el cron corre una vez por día).
+    enSegundoPlano(processEvent(ev.id).finally(() => retryPending()), log, `Error procesando webhook ${ev.id}`);
   });
 
   // Webhooks obligatorios de privacidad (se cargan como URLs en el Portal de Partners).
