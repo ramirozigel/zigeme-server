@@ -117,15 +117,17 @@ export function tiendanubeRoutes({ pool, tn, config, log }) {
       if (ev.event === 'app/uninstalled') {
         await pool.query(
           `UPDATE stores SET status='uninstalled', access_token=NULL, uninstalled_at=now() WHERE id=$1`, [store.id]);
+      } else if (ev.event === 'order/cancelled' && store.status !== 'uninstalled') {
+        // También en tiendas suspendidas: una venta anulada siempre descuenta sus puntos.
+        await reverseSale(pool, store, ev.resource_id);
       } else if (store.status === 'active' && store.access_token) {
+        // Tiendas suspendidas: las ventas no suman puntos (el evento queda registrado igual).
         if (ev.event === 'order/paid') {
           // El webhook solo trae el id: se pide la orden completa a la API.
           const order = await tn.getOrder(storeForAdapter(store), ev.resource_id);
           if (order.paid && !order.cancelled) {
             await recordSale(pool, store, { ...order, orderId: order.id, origin: 'online' });
           }
-        } else if (ev.event === 'order/cancelled') {
-          await reverseSale(pool, store, ev.resource_id);
         }
       }
       await pool.query(`UPDATE webhook_events SET processed_at = now(), error = NULL WHERE id = $1`, [eventId]);

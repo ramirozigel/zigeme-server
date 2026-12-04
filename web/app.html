@@ -283,6 +283,9 @@ button.li { cursor: pointer } button.li:hover { background: var(--sunk) }
 }
 
 /* Capas */
+.soporte { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #22264b; color: #fff; padding: 8px 14px; font-size: 0.85rem }
+.soporte .btn { background: var(--sun); color: #22264b; padding: 6px 12px; font-size: 0.8rem; width: auto; min-height: 0 }
+.suspendida { background: #fde7e2; color: #a8361f; padding: 10px 14px; font-size: 0.85rem }
 .toast { position: absolute; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: #22264b; color: #fff; border-left: 4px solid var(--sun); padding: 10px 16px; border-radius: 10px; font-size: 0.9rem; z-index: 30; max-width: calc(100% - 32px); box-shadow: 0 6px 20px rgb(0 0 0 / 0.2) }
 .ov { position: absolute; inset: 0; background: rgb(0 0 0 / 0.45); z-index: 20; display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)) }
 .modal { background: var(--surface); border-radius: 14px; padding: 22px; max-width: 620px; width: 100%; max-height: 85vh; overflow: auto; display: grid; gap: 12px }
@@ -354,6 +357,9 @@ const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
 /* ---------- Estado ---------- */
 let token = null; try { token = localStorage.getItem('zg_token') } catch (e) {}
 let ctoken = null; try { ctoken = localStorage.getItem('zg_ctoken') } catch (e) {}
+// Modo soporte: el administrador entró como la tienda desde /admin (solo lectura, 1 hora).
+// Se guarda solo en esta pestaña, sin pisar la sesión de empresa que haya en el navegador.
+let soporte = false; try { const t = sessionStorage.getItem('zg_soporte'); if (t) { ctoken = t; soporte = true } } catch (e) {}
 let C = null;   // empresa: { empresa, tiendas }
 let SD = {};    // datos de la tienda elegida: { summary, customers, rewards }
 let ui = { role: 'cliente', storeId: null, sview: 'resumen', authTab: 'login', screen: null, tab: 'inicio', brandId: null, err: '', testCode: null, busy: false };
@@ -369,7 +375,11 @@ async function api(path, opts = {}) {
   return d;
 }
 function setToken(t) { token = t; try { t ? localStorage.setItem('zg_token', t) : localStorage.removeItem('zg_token') } catch (e) {} }
-function setCToken(t) { ctoken = t; try { t ? localStorage.setItem('zg_ctoken', t) : localStorage.removeItem('zg_ctoken') } catch (e) {} }
+function setCToken(t) {
+  ctoken = t;
+  if (soporte) { if (!t) { soporte = false; try { sessionStorage.removeItem('zg_soporte') } catch (e) {} } return }
+  try { t ? localStorage.setItem('zg_ctoken', t) : localStorage.removeItem('zg_ctoken') } catch (e) {}
+}
 function clogout() { setCToken(null); C = null; SD = {}; ui = { ...ui, role: 'comercio', authTab: 'login', storeId: null, sview: 'resumen', err: '' }; render() }
 async function loadCompany() {
   C = await api('/company/me');
@@ -658,7 +668,7 @@ const rewardValue = w => w.coupon_type === 'percentage' ? `${nf(w.coupon_value)}
 function sHead(title, sub) { return `<div class="head"><div class="stack" style="gap:4px"><h1>${title}</h1>${sub ? `<p class="muted small">${sub}</p>` : ''}</div></div>` }
 function sellerTop() {
   const st = curStore();
-  return `<header class="appbar" style="flex-wrap:wrap"><span class="logo-dot">Z</span>${C.tiendas.length ? `<select data-change="store" aria-label="Tienda" style="flex:1;font-weight:700">${C.tiendas.map(t => `<option value="${t.id}" ${t.id === ui.storeId ? 'selected' : ''}>${esc(t.name || 'Tienda')} · Tienda Nube${t.status !== 'active' ? ' (desinstalada)' : ''}</option>`).join('')}</select>` : '<h2>Tu empresa</h2>'}<button class="avatar" data-act="sview" data-v="tienda" aria-label="Tu tienda y cuenta">${st ? esc((st.name || 'T')[0]) : 'E'}</button></header>`;
+  return `<header class="appbar" style="flex-wrap:wrap"><span class="logo-dot">Z</span>${C.tiendas.length ? `<select data-change="store" aria-label="Tienda" style="flex:1;font-weight:700">${C.tiendas.map(t => `<option value="${t.id}" ${t.id === ui.storeId ? 'selected' : ''}>${esc(t.name || 'Tienda')} · Tienda Nube${t.status === 'suspended' ? ' (suspendida)' : t.status !== 'active' ? ' (desinstalada)' : ''}</option>`).join('')}</select>` : '<h2>Tu empresa</h2>'}<button class="avatar" data-act="sview" data-v="tienda" aria-label="Tu tienda y cuenta">${st ? esc((st.name || 'T')[0]) : 'E'}</button></header>`;
 }
 function sResumen(st) {
   const k = SD.summary.indicadores, d = SD.summary.dashboard, a = d.actual, b = d.anterior, rc = d.recompra;
@@ -859,7 +869,9 @@ function viewSeller() {
   if (!st) body = sTienda(null);
   else if (!SD.summary) body = '<p class="loading">Cargando…</p>';
   else body = ({ resumen: sResumen, puntos: sPuntos, canjes: sCanjes, clientes: sClientes, tienda: sTienda }[ui.sview] || sResumen)(st);
-  return `${sellerTop()}<div class="shell wrap"><main class="main">${body}</main></div>`;
+  const aviso = (soporte ? `<div class="soporte" role="status"><span><b>Modo soporte</b> · solo lectura</span><button class="btn" data-act="salirSoporte">Volver al administrador</button></div>` : '')
+    + (st?.status === 'suspended' ? '<div class="suspendida" role="status"><b>Tu tienda está suspendida en ZIGEME.</b> Tus clientes no suman puntos ni la ven en la app. Comunicate con ZIGEME para reactivarla.</div>' : '');
+  return `${sellerTop()}${aviso}<div class="shell wrap"><main class="main">${body}</main></div>`;
 }
 
 function tabbar() {
@@ -914,6 +926,7 @@ const acts = {
   unpickProd() { ui.gift = null; render() },
   toggleReward(v) { run(async () => { await api(`/company/stores/${ui.storeId}/rewards/${v}/toggle`, { method: 'POST' }); await loadStoreData() }) },
   removeLogo() { run(async () => { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ logo: null }) }); await loadCompany() }) },
+  salirSoporte() { soporte = false; try { sessionStorage.removeItem('zg_soporte') } catch (e) {} location.href = '/admin' },
   addStore() { run(async () => { const d = await api('/company/link', { method: 'POST' }); location.href = d.url }) },
   authTab(v) { ui.authTab = v; ui.err = ''; render() },
   backLogin() { ui.authTab = 'login'; ui.err = ''; ui.forgotSent = false; ui.testLink = null; render() },
@@ -1033,12 +1046,17 @@ addEventListener('hashchange', () => { if (readResetLink()) render() });
 (async () => {
   try { const t = localStorage.getItem('zigeme-theme'); if (t) applyTheme(t) } catch (e) {}
   const m = location.hash.match(/^#comercio(?:-(\d+))?$/);
-  if (readResetLink()) {} else if (m) {
+  const sop = location.hash.match(/^#soporte=(\d+):([A-Za-z0-9_.-]+)$/);
+  if (readResetLink()) {} else if (sop) {
+    soporte = true; ctoken = sop[2]; try { sessionStorage.setItem('zg_soporte', sop[2]) } catch (e) {}
+    ui.role = 'comercio'; ui.storeId = Number(sop[1]);
+    history.replaceState(null, '', location.pathname);
+  } else if (m) {
     // Entrada desde "Mis aplicaciones" de Tienda Nube: la instalación dejó una sesión del comercio.
     ui.role = 'comercio'; if (m[1]) ui.storeId = Number(m[1]);
     try { const d = await api('/company/from-panel', { method: 'POST' }); setCToken(d.token) } catch (e) {}
     history.replaceState(null, '', location.pathname);
-  } else if (ctoken && !token) ui.role = 'comercio';
+  } else if (ctoken && (!token || soporte)) ui.role = 'comercio';
   if (ctoken) { try { await loadCompany() } catch (e) { setCToken(null); C = null } }
   if (token) { try { await loadAll() } catch (e) { setToken(null); D = null } }
   render();

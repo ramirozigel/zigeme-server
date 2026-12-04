@@ -185,7 +185,71 @@ CREATE TABLE IF NOT EXISTS password_resets (
 );
 CREATE INDEX IF NOT EXISTS password_resets_account_idx ON password_resets (kind, account_id);
 
--- v7: producto de regalo. Si product_id tiene valor, el premio es ese producto gratis:
+-- v7: panel de administrador (solo los emails de ADMIN_EMAILS).
+-- Pago del fee mensual (lo marca el administrador a mano) y suspensión por falta de pago.
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS billing_status TEXT NOT NULL DEFAULT 'prueba';
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS paid_until DATE;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS billing_note TEXT;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
+-- Cuenta de cada administrador (el email tiene que estar además en ADMIN_EMAILS).
+CREATE TABLE IF NOT EXISTS admin_accounts (
+  email         TEXT PRIMARY KEY,
+  password_hash TEXT NOT NULL,
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Intentos de entrada (para frenar a quien prueba claves).
+CREATE TABLE IF NOT EXISTS admin_login_attempts (
+  id          BIGSERIAL PRIMARY KEY,
+  email       TEXT NOT NULL,
+  ok          BOOLEAN NOT NULL,
+  ip          TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS admin_login_attempts_idx ON admin_login_attempts (email, created_at);
+-- Código de 6 números que llega por email en cada entrada (segundo paso, se guarda el hash).
+CREATE TABLE IF NOT EXISTS admin_codes (
+  id          BIGSERIAL PRIMARY KEY,
+  email       TEXT NOT NULL,
+  pending_hash TEXT NOT NULL UNIQUE,
+  code_hash   TEXT NOT NULL,
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  used_at     TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Links de un solo uso para crear o cambiar la clave del administrador (se guarda el hash).
+CREATE TABLE IF NOT EXISTS admin_login_links (
+  id          BIGSERIAL PRIMARY KEY,
+  email       TEXT NOT NULL,
+  token_hash  TEXT NOT NULL UNIQUE,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  used_at     TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Sesiones abiertas del panel (se pueden cerrar desde el servidor).
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  id          BIGSERIAL PRIMARY KEY,
+  email       TEXT NOT NULL,
+  token_hash  TEXT NOT NULL UNIQUE,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  closed_at   TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Registro de todo lo que hace un administrador (quién, qué, cuándo).
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id          BIGSERIAL PRIMARY KEY,
+  admin_email TEXT NOT NULL,
+  action      TEXT NOT NULL,
+  store_id    BIGINT REFERENCES stores(id),
+  person_id   BIGINT REFERENCES people(id),
+  detail      JSONB,
+  ip          TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS admin_audit_store_idx ON admin_audit (store_id, created_at);
+
+-- v8: producto de regalo. Si product_id tiene valor, el premio es ese producto gratis:
 -- al canjear se crea un cupón de monto fijo (= precio del producto) limitado a ese producto.
 ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_id TEXT;
 ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_name TEXT;

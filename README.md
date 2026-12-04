@@ -11,6 +11,7 @@ Servidor Node.js + Postgres que conecta ZIGEME con las tiendas.
 - **App de cliente** (`/app`, formato celular, estilo billetera soleada): registro con verificación de email, puntos por marca y ZIGEME, tarjetas, tiendas adheridas, cupón de bienvenida, canjes y cupones.
 - **¿Olvidaste tu clave?** (clientes y empresas): manda por email un link de un solo uso que vence en 1 hora. No revela si un email está registrado. El link usa el dominio desde el que se pidió (zigeme.com.ar o el de Render); otros dominios se suman con `PUBLIC_HOSTS`.
 - **Privacidad y términos** (`/privacidad`, `/terminos`): borradores a revisar con un abogado.
+- **Panel de administrador** (`/admin`, solo para los emails de `ADMIN_EMAILS`): todas las tiendas con estado de pago y actividad, suspender y reactivar (una tienda suspendida no suma puntos, no aparece en la app y sigue suspendida aunque reinstale; no se borra nada), entrar como la tienda en modo solo lectura, socios con saldos, movimientos y cupones, y registro de todo lo que hace el administrador. Entrada con clave + código de 6 números por email. La clave se crea en `/admin/clave` con un link que llega por email. Con `ADMIN_HOST` (ej. `admin.zigeme.com.ar`) el panel solo responde en esa dirección.
 - **Panel del comercio** (`/panel`): últimas ventas, carga manual, premios y cupón de bienvenida.
 - **API de la billetera** (`/api`): registro de persona (DNI, email, clave, nacimiento, +18), login, saldos, tiendas adheridas, premios y canje.
 
@@ -26,7 +27,7 @@ Servidor Node.js + Postgres que conecta ZIGEME con las tiendas.
 ## Publicarlo en Vercel (recomendado)
 1. En [Vercel](https://vercel.com): **Add New → Project** y elegí este repositorio. No hay que tocar nada de la configuración: la lee de `vercel.json`.
 2. En el proyecto: **Storage → Create Database → Neon** (Postgres gratis) y conectala al proyecto. Eso completa `DATABASE_URL` sola. Las tablas se crean solas al primer pedido.
-3. En **Settings → Environment Variables** cargá: `TIENDANUBE_APP_ID` (56032), `TIENDANUBE_CLIENT_SECRET` (solo ahí), `CONTACT_EMAIL`, `SESSION_SECRET` (una clave larga al azar), `CRON_SECRET` (otra clave larga al azar), y si ya están, `RESEND_API_KEY` y `EMAIL_FROM`. `APP_URL` es opcional: si falta, se usa la dirección de producción del proyecto.
+3. En **Settings → Environment Variables** cargá: `TIENDANUBE_APP_ID` (56032), `TIENDANUBE_CLIENT_SECRET` (solo ahí), `CONTACT_EMAIL`, `SESSION_SECRET` (una clave larga al azar), `CRON_SECRET` (otra clave larga al azar), `ADMIN_EMAILS` (tu email, para el panel de administrador), y si ya están, `RESEND_API_KEY` y `EMAIL_FROM`. `APP_URL` es opcional: si falta, se usa la dirección de producción del proyecto.
 4. **Deployments → Redeploy** para que tome las variables, y abrí `https://TU-PROYECTO.vercel.app/health`.
 5. Dominio: **Settings → Domains → zigeme.com.ar**, y en Cloudflare cambiar los registros que indique Vercel (DNS only, nube gris).
 
