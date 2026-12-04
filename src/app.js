@@ -10,6 +10,7 @@ import { cuentaRoutes } from './routes/cuenta.js';
 import { legalRoutes } from './routes/legal.js';
 import { companyRoutes } from './routes/company.js';
 import { createMailer } from './core/email.js';
+import { createProxiedFetch, describeProxy } from './core/proxy.js';
 import { passwordRoutes } from './routes/password.js';
 import { adminRoutes } from './routes/admin.js';
 import { soporteRoutes } from './routes/soporte.js';
@@ -21,10 +22,15 @@ export async function createApp({ serverless = false } = {}) {
   await migrate(pool);
 
   const log = { info: console.log, warn: console.warn, error: console.error };
+  // Las llamadas a la API de Tienda Nube salen por el proxy de IP fija si está configurado.
+  const tnFetch = createProxiedFetch(config.tiendanube.proxyUrl);
   const tn = createTiendanube({
     ...config.tiendanube,
     userAgent: `ZIGEME (${config.contactEmail})`,
+    fetchImpl: tnFetch,
   });
+  if (config.tiendanube.proxyUrl) log.info(`Tienda Nube: llamadas por IP fija (${describeProxy(config.tiendanube.proxyUrl)})`);
+  else log.warn('Tienda Nube: sin proxy de IP fija (TIENDANUBE_PROXY_URL). Con el bloqueo por IP activo, las llamadas van a fallar.');
   // Cuando esté Shopify: { tiendanube: tn, shopify: createShopify(...) }
   const adapters = { tiendanube: tn };
   const adapterFor = (platform) => adapters[platform];

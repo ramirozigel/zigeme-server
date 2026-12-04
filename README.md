@@ -62,3 +62,13 @@ Sin `RESEND_API_KEY` el servidor queda en **modo prueba**: el código de verific
 - Responder `customers/data_request` (hoy queda registrado y se contesta a mano).
 - Probar contra una tienda real: header de autenticación, firma de webhooks y campo `shipping_cost_customer`.
 - Sorteos, puntos por cumpleaños, tarjetas de Wallet y la billetera conectada a esta API.
+
+## IP fija para la API de Tienda Nube
+
+Tienda Nube exige registrar las IPs desde donde el servidor llama a su API (Portal de Partners → la app → Configuración → IPs permitidas) y activar "Bloquear llamadas de IPs fuera de la lista". Vercel no tiene IPs de salida fijas, así que las llamadas a Tienda Nube salen por un proxy con IP fija:
+
+1. Crear una cuenta en un proveedor de IP fija (por ejemplo Fixie) y copiar su URL de proxy.
+2. Cargarla en Vercel como variable `TIENDANUBE_PROXY_URL` (también sirve `FIXIE_URL` o `QUOTAGUARDSTATIC_URL`) y volver a desplegar.
+3. Registrar en el portal las 2 IPs que muestra el proveedor. Recién después, activar el bloqueo.
+
+Sin la variable, las llamadas salen directo (sirve en tu compu y en las pruebas).
