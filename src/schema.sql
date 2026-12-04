@@ -248,3 +248,11 @@ CREATE TABLE IF NOT EXISTS admin_audit (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS admin_audit_store_idx ON admin_audit (store_id, created_at);
+
+-- v8: producto de regalo. Si product_id tiene valor, el premio es ese producto gratis:
+-- al canjear se crea un cupón de monto fijo (= precio del producto) limitado a ese producto.
+ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_id TEXT;
+ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_name TEXT;
+ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_image TEXT;
+ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_url TEXT;
+ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_price NUMERIC(14,2);

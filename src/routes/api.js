@@ -141,7 +141,7 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
     const personId = auth(req);
     const { rows } = await pool.query(
       `SELECT 'canje' AS kind, r.coupon_code AS code, w.title AS title, r.store_id AS "storeId", s.name AS "storeName",
-              s.url AS "storeUrl", r.created_at AS date, (r.created_at + (w.valid_days || ' days')::interval)::date AS "endDate"
+              COALESCE(w.product_url, s.url) AS "storeUrl", r.created_at AS date, (r.created_at + (w.valid_days || ' days')::interval)::date AS "endDate"
        FROM redemptions r JOIN rewards w ON w.id = r.reward_id JOIN stores s ON s.id = r.store_id
        WHERE r.person_id = $1 AND r.status = 'issued'
        UNION ALL
@@ -191,7 +191,8 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
 
   r.get('/rewards', wrap(async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT r.id, r.store_id, r.title, r.cost_points, r.coupon_type, r.coupon_value, r.valid_days, s.name AS store_name
+      `SELECT r.id, r.store_id, r.title, r.cost_points, r.coupon_type, r.coupon_value, r.valid_days, s.name AS store_name,
+              r.product_id, r.product_name, r.product_image, r.product_url, r.product_price::float AS product_price
        FROM rewards r LEFT JOIN stores s ON s.id = r.store_id
        WHERE r.active AND (r.store_id IS NULL OR s.status = 'active') ORDER BY r.cost_points`);
     res.json({ premios: rows });

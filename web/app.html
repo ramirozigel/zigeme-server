@@ -172,6 +172,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 @media (max-width: 680px) { .hero-b { grid-template-columns: minmax(0, 1fr) } }
 .reward { display: grid; gap: 8px; align-content: space-between }
 .reward .cost { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+.pimg { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: var(--sun-soft); display: block }
+.ico.pic { padding: 0; overflow: hidden; background: #fff; border: 1px solid var(--line) }
+.ico.pic img { width: 100%; height: 100%; object-fit: cover; display: block }
+.prods { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) }
+.prod { display: grid; gap: 6px; align-content: start; padding: 10px; border: 1px solid var(--line); border-radius: 16px; text-align: left; background: transparent; color: inherit; font: inherit; cursor: pointer }
+.prod:disabled { opacity: .5; cursor: not-allowed }
+.prod .pimg { aspect-ratio: 1 }
+.prod b { font-size: .9rem; line-height: 1.2 }
 .code { font-family: var(--f-code); font-weight: 700; background: var(--sunk); padding: 3px 8px; border-radius: 6px; letter-spacing: 0.04em }
 
 /* Billetera: bloque amarillo y listas */
@@ -458,7 +466,7 @@ function walletCard(key) {
     <div class="wfoot"><div class="wben">${d.ben}</div><div class="qr">${qrSvg(String(D.me.dni) + key)}</div></div>
   </div>`;
 }
-const rewardLabel = r => r.coupon_type === 'percentage' ? `${nf(r.coupon_value)}% de descuento` : r.coupon_type === 'absolute' ? `${ars(r.coupon_value)} de descuento` : 'Envío gratis';
+const rewardLabel = r => r.product_id ? 'Producto de regalo' : r.coupon_type === 'percentage' ? `${nf(r.coupon_value)}% de descuento` : r.coupon_type === 'absolute' ? `${ars(r.coupon_value)} de descuento` : 'Envío gratis';
 const reasonLabel = m => ({ purchase: m.origin === 'manual' ? 'Compra en el local' : 'Compra online', reversal: 'Compra anulada', redemption: 'Canje', redemption_refund: 'Devolución de canje', birthday: 'Cumpleaños', welcome: 'Bienvenida' }[m.reason] || m.reason);
 function couponsTable(list) {
   if (!list.length) return '<p class="muted small">Todavía no tenés cupones.</p>';
@@ -610,7 +618,8 @@ function viewBrand(s) {
     </section>
     <section class="stack"><div class="sec">Canjeá tus puntos</div><div class="grid">
       ${rw.map(r => `<div class="card reward">
-        <div><span class="eyebrow">${rewardLabel(r)}</span><h3>${esc(r.title)}</h3><span class="small muted">Cupón de uso único · vence a los ${r.valid_days} días</span></div>
+        ${r.product_id && r.product_image ? `<img class="pimg" src="${esc(r.product_image)}" alt="${esc(r.product_name || '')}" loading="lazy">` : ''}
+        <div><span class="eyebrow">${rewardLabel(r)}</span><h3>${esc(r.title)}</h3><span class="small muted">${r.product_id ? `Te lo llevás gratis (vale ${ars(r.product_price)}) · ` : ''}Cupón de uso único · vence a los ${r.valid_days} días</span></div>
         <div class="cost"><span class="pts">${nf(r.cost_points)} pts</span><button class="btn sm pri" data-act="redeem" data-v="${r.id}" ${pts >= r.cost_points && !ui.busy ? '' : 'disabled'}>${pts >= r.cost_points ? 'Canjear' : `Faltan ${nf(r.cost_points - pts)}`}</button></div>
       </div>`).join('') || '<p class="muted small">Esta marca todavía no cargó premios.</p>'}
     </div></section>
@@ -744,8 +753,8 @@ function stampForm(st) {
 function sCanjes(st) {
   return `${sHead('Canjes', 'Lo que tus clientes pueden pedir a cambio de puntos. Cada canje crea un cupón de uso único en tu tienda.')}
   <div class="list">${SD.rewards.map(w => `<div class="item">
-      <span class="ico">${TYPE_ICO[w.coupon_type]}</span>
-      <div><b>${esc(w.title)}</b><div class="small muted">${rewardValue(w)} · <span class="pts">${nf(w.cost_points)} pts</span> · ${w.canjes} canje${w.canjes === 1 ? '' : 's'}${w.active ? '' : ' · <span class="chip warn">Pausado</span>'}</div></div>
+      ${w.product_id ? `<span class="ico pic">${w.product_image ? `<img src="${esc(w.product_image)}" alt="">` : '🎁'}</span>` : `<span class="ico">${TYPE_ICO[w.coupon_type]}</span>`}
+      <div><b>${esc(w.title)}</b><div class="small muted">${w.product_id ? `Regalo: ${esc(w.product_name || 'producto')} (${ars(w.product_price)})` : rewardValue(w)} · <span class="pts">${nf(w.cost_points)} pts</span> · ${w.canjes} canje${w.canjes === 1 ? '' : 's'}${w.active ? '' : ' · <span class="chip warn">Pausado</span>'}</div></div>
       <div class="acts"><button class="btn sm" data-act="toggleReward" data-v="${w.id}">${w.active ? 'Pausar' : 'Activar'}</button></div>
     </div>`).join('') || '<p class="muted small" style="padding:14px">Todavía no cargaste premios.</p>'}</div>
   <form class="card" data-form="reward">
@@ -759,11 +768,42 @@ function sCanjes(st) {
     </div>
     <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Agregar premio</button></div>
   </form>
+  ${giftCard()}
   <div class="card">
     <div class="head"><h3>Cupones generados</h3><span class="chip ok">● Creados en Tienda Nube</span></div>
     ${SD.summary.cupones.length ? `<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Cliente</th><th>Beneficio</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>${SD.summary.cupones.map(k => `<tr><td><span class="code">${esc(k.code)}</span></td><td>${esc(k.cliente)}</td><td>${esc(k.title)}</td><td class="mono">${fdate(k.date)}</td><td>${k.usedAt ? `<span class="chip ok">Usado ${fdate(k.usedAt)}</span>` : '<span class="chip">Sin usar</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">Todavía no hubo canjes.</p>'}
   </div>
   <div class="card"><h3>Sorteos</h3><p class="small muted">Muy pronto vas a poder armar sorteos para tus clientes con puntos.</p></div>`;
+}
+// Producto de regalo: la tienda elige del catálogo y define cuántos puntos cuesta.
+const suggestPts = price => Math.max(1, Math.round((Number(price) || 0) / 100));
+function giftCard() {
+  const g = ui.gift;
+  const head = `<h3>Producto de regalo</h3><p class="small muted">Elegí un producto de tu catálogo. Cuando un cliente lo canjea, le creamos un cupón de uso único que lo deja gratis (paga solo el envío).</p>`;
+  if (g) {
+    const sug = suggestPts(g.price);
+    return `<form class="card stack" data-form="gift">${head}
+      <div class="item" style="padding:0;border:0"><span class="ico pic">${g.image ? `<img src="${esc(g.image)}" alt="">` : '🎁'}</span><div><b>${esc(g.name)}</b><div class="small muted">Precio hoy: ${ars(g.price)}</div></div><div class="acts"><button type="button" class="btn sm ghost" data-act="unpickProd">Cambiar</button></div></div>
+      <div class="row">
+        <label class="f">Nombre del premio<input name="title" placeholder="${esc(g.name)} de regalo"></label>
+        <label class="f">Costo en puntos <span class="h">sugerido ${nf(sug)}</span><input name="cost" type="number" min="1" required value="${sug}"></label>
+        <label class="f">Vence a los (días)<input name="validDays" type="number" min="1" max="365" value="30"></label>
+      </div>
+      <p class="small muted">Con ${nf(sug)} pts tu cliente tiene que haber gastado unos ${ars(sug * 1000)} en tu tienda. Si cambiás el precio del producto, el cupón toma el precio del día del canje. Si no hay stock, no se puede canjear.</p>
+      <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Agregar regalo</button></div>
+    </form>`;
+  }
+  const list = ui.prods;
+  return `<div class="card stack">${head}
+    <form class="row" data-form="prodSearch" style="align-items:end">
+      <label class="f" style="flex:1 1 220px">Buscar en tu catálogo<input name="q" value="${esc(ui.prodQ || '')}" placeholder="Nombre del producto"></label>
+      <button class="btn" ${ui.busy ? 'disabled' : ''}>${list ? 'Buscar' : 'Ver mis productos'}</button>
+    </form>
+    ${ui.prodErr ? `<div class="promo" style="background:var(--sun-soft)"><span>${esc(ui.prodErr.msg)}</span>${ui.prodErr.perm ? `<div><a class="btn sm pri" href="/tiendanube/install" style="text-decoration:none">Actualizar permisos</a></div>` : ''}</div>` : ''}
+    ${list ? (list.length ? `<div class="prods">${list.map(p => `<button type="button" class="prod" data-act="pickProd" data-v="${esc(p.id)}" ${p.inStock && p.price ? '' : 'disabled'}>
+        ${p.image ? `<img class="pimg" src="${esc(p.image)}" alt="" loading="lazy">` : '<span class="pimg"></span>'}
+        <b>${esc(p.name)}</b><span class="small muted">${p.price ? ars(p.price) : 'Sin precio'}${p.inStock ? '' : ' · Sin stock'}</span></button>`).join('')}</div>` : '<p class="small muted">No encontramos productos con ese nombre.</p>') : ''}
+  </div>`;
 }
 function sClientes() {
   const by = ui.csort || 'acumulados';
@@ -882,6 +922,8 @@ const acts = {
   sview(v) { ui.sview = v; render(); toTop() },
   csort(v) { ui.csort = v; render() },
   pickStore(v) { switchStore(Number(v)) },
+  pickProd(v) { ui.gift = (ui.prods || []).find(p => p.id === v) || null; render() },
+  unpickProd() { ui.gift = null; render() },
   toggleReward(v) { run(async () => { await api(`/company/stores/${ui.storeId}/rewards/${v}/toggle`, { method: 'POST' }); await loadStoreData() }) },
   removeLogo() { run(async () => { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ logo: null }) }); await loadCompany() }) },
   salirSoporte() { soporte = false; try { sessionStorage.removeItem('zg_soporte') } catch (e) {} location.href = '/admin' },
@@ -898,7 +940,7 @@ const acts = {
   welcome(v) { run(async () => { const d = await api(`/stores/${v}/welcome-coupon`, { method: 'POST' }); await loadAll(); setTimeout(() => toast(`Tu cupón: ${esc(d.couponCode)}`), 0) }) },
   redeem(v) {
     const r = D.rewards.find(x => x.id === Number(v)); const s = storeById(r.store_id);
-    modal(`<h2>¿Canjear ${nf(r.cost_points)} pts?</h2><p>${esc(r.title)} en ${esc(s?.name || 'ZIGEME')}. Se crea un cupón de uso único en la tienda.</p>
+    modal(`<h2>¿Canjear ${nf(r.cost_points)} pts?</h2><p>${esc(r.title)} en ${esc(s?.name || 'ZIGEME')}. ${r.product_id ? `Se crea un cupón de uso único que deja gratis ${esc(r.product_name || 'el producto')}. Lo agregás al carrito, ponés el cupón y pagás solo el envío.` : 'Se crea un cupón de uso único en la tienda.'}</p>
       <div class="row"><button class="btn ghost" data-act="closeModal">Cancelar</button><button class="btn pri" data-act="redeemOk" data-v="${r.id}">Canjear</button></div>`);
   },
   async stampRedeem(v) {
@@ -912,11 +954,11 @@ const acts = {
     closeModal(); let d = null;
     await run(async () => { d = await api('/redemptions', { method: 'POST', body: JSON.stringify({ rewardId: Number(v) }) }); await loadAll() });
     if (d) modal(`<span class="eyebrow">Canje listo</span><h2>Tu cupón</h2><div class="cupon-big">${esc(d.couponCode)}</div>
-        <p class="small muted">Usalo en el checkout de la tienda. Vale una sola vez y vence el ${fdate(d.endDate)}.</p>
-        <div class="row"><button class="btn" data-act="copy" data-v="${esc(d.couponCode)}">Copiar</button>${d.storeUrl ? `<a class="btn pri" href="${esc(d.storeUrl)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Ir a la tienda</a>` : ''}<button class="btn ghost" data-act="closeModal">Listo</button></div>`);
+        <p class="small muted">${d.product ? `Agregá ${esc(d.product.name || 'el producto')} al carrito y poné este cupón en el checkout: te lo llevás gratis.` : 'Usalo en el checkout de la tienda.'} Vale una sola vez y vence el ${fdate(d.endDate)}.</p>
+        <div class="row"><button class="btn" data-act="copy" data-v="${esc(d.couponCode)}">Copiar</button>${d.storeUrl ? `<a class="btn pri" href="${esc(d.storeUrl)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">${d.product ? 'Ir al producto' : 'Ir a la tienda'}</a>` : ''}<button class="btn ghost" data-act="closeModal">Listo</button></div>`);
   },
 };
-function switchStore(id) { ui.storeId = id; SD = {}; render(); run(loadStoreData) }
+function switchStore(id) { ui.storeId = id; SD = {}; ui.prods = null; ui.gift = null; ui.prodErr = null; ui.prodQ = ''; render(); run(loadStoreData) }
 function fileToDataUrl(file) { return new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(file) }) }
 document.addEventListener('change', async e => {
   const k = e.target.dataset?.change; if (!k) return;
@@ -940,6 +982,15 @@ const forms = {
   async stamps(f) {
     await api(`/company/stores/${ui.storeId}/stamps`, { method: 'POST', body: JSON.stringify({ active: f.active.checked, minAmount: f.minAmount.value || 0, needed: Number(f.needed.value), title: f.title.value, type: f.type.value, value: f.value.value, validDays: f.validDays.value }) });
     await loadStoreData(); toastLater(f.active.checked ? 'Tarjeta de sellos activa' : 'Tarjeta de sellos guardada (apagada)');
+  },
+  async prodSearch(f) {
+    ui.prodQ = f.q.value.trim(); ui.prodErr = null;
+    try { ui.prods = (await api(`/company/stores/${ui.storeId}/products?q=${encodeURIComponent(ui.prodQ)}`)).productos }
+    catch (e) { ui.prods = null; ui.prodErr = { msg: e.message, perm: /permiso/i.test(e.message) } }
+  },
+  async gift(f) {
+    await api(`/company/stores/${ui.storeId}/rewards`, { method: 'POST', body: JSON.stringify({ type: 'product', productId: ui.gift.id, title: f.title.value, cost: f.cost.value, validDays: f.validDays.value }) });
+    ui.gift = null; await loadStoreData(); toastLater('Regalo agregado');
   },
   async reward(f) {
     await api(`/company/stores/${ui.storeId}/rewards`, { method: 'POST', body: JSON.stringify({ title: f.title.value, cost: f.cost.value, type: f.type.value, value: f.value.value, validDays: f.validDays.value }) });

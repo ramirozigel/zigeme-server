@@ -47,7 +47,7 @@ export async function createApp({ serverless = false } = {}) {
   });
 
   app.use(tnRoutes.router);
-  app.use('/api/company', companyRoutes({ pool, config }));
+  app.use('/api/company', companyRoutes({ pool, config, adapterFor }));
   app.use('/api/password', passwordRoutes({ pool, config, mailer, log }));
   app.use('/api', apiRoutes({ pool, config, adapterFor, mailer }));
   app.use(adminRoutes({ pool, config, mailer, log }));

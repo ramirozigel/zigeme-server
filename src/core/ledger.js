@@ -182,14 +182,27 @@ export async function redeem(pool, adapterFor, { personId, rewardId, storeId }) 
   const { reward, store, redemptionId } = prep;
   const code = generarCodigoCupon();
   const endDate = new Date(Date.now() + reward.valid_days * 86400000).toISOString().slice(0, 10);
+  let sinStock = false;
   try {
     const adapter = adapterFor(store.platform);
-    const c = await adapter.createCoupon(storeForAdapter(store), {
-      code, type: reward.coupon_type, value: reward.coupon_value, endDate });
+    let cupon = { type: reward.coupon_type, value: reward.coupon_value };
+    if (reward.product_id) {
+      // Producto de regalo: se mira el precio y el stock de hoy, y el cupón vale ese precio
+      // solo para ese producto (si lleva dos, paga el segundo).
+      const p = await adapter.getProduct(storeForAdapter(store), reward.product_id)
+        .catch((e) => { if (e.status === 404) return null; throw e; });
+      if (!p || !p.published || !p.inStock || !(p.price > 0)) {
+        sinStock = true;
+        throw new Error('Producto de regalo sin stock o no publicado');
+      }
+      cupon = { type: 'absolute', value: p.price, products: [reward.product_id] };
+    }
+    const c = await adapter.createCoupon(storeForAdapter(store), { code, ...cupon, endDate });
     await pool.query(
       `UPDATE redemptions SET status='issued', coupon_code=$2, platform_coupon_id=$3 WHERE id=$1`,
       [redemptionId, c.code || code, c.id]);
-    return { redemptionId, couponCode: c.code || code, endDate, storeUrl: store.url };
+    return { redemptionId, couponCode: c.code || code, endDate, storeUrl: reward.product_url || store.url,
+      product: reward.product_id ? { name: reward.product_name, url: reward.product_url } : null };
   } catch (e) {
     await tx(pool, async (client) => {
       await client.query(`UPDATE redemptions SET status='failed', error=$2 WHERE id=$1`,
@@ -198,6 +211,7 @@ export async function redeem(pool, adapterFor, { personId, rewardId, storeId }) 
         `INSERT INTO point_movements (person_id, store_id, points, reason) VALUES ($1,$2,$3,'redemption_refund')`,
         [personId, reward.store_id, reward.cost_points]);
     });
+    if (sinStock) throw httpError(409, 'Este regalo no tiene stock en este momento. Te devolvimos los puntos.');
     throw httpError(502, 'La tienda no pudo crear el cupón. Te devolvimos los puntos.');
   }
 }

@@ -8,7 +8,8 @@ export const PLATFORM = 'tiendanube';
 
 // Permisos que pide la app. Mantenerlos al mínimo: Tienda Nube lo revisa en la homologación.
 // write_coupons incluye read_coupons. read_customers trae el objeto "customer" en la orden.
-export const SCOPES = ['read_orders', 'read_customers', 'write_coupons'];
+// read_products: para que la tienda elija del catálogo el producto que regala como premio.
+export const SCOPES = ['read_orders', 'read_customers', 'write_coupons', 'read_products'];
 
 // Eventos que registramos al instalar.
 export const WEBHOOK_EVENTS = ['order/paid', 'order/cancelled', 'app/uninstalled'];
@@ -90,10 +91,29 @@ export function createTiendanube({ appId, clientSecret, apiVersion, userAgent, f
       return normalizeOrder(o);
     },
 
+    // Catálogo de la tienda (publicados), con buscador. Tienda Nube responde 404 cuando no hay resultados.
+    async listProducts(store, { q = '', page = 1 } = {}) {
+      const qs = new URLSearchParams({ per_page: '30', page: String(page), published: 'true' });
+      if (q) qs.set('q', q);
+      try {
+        const list = await api(store, 'GET', `/products?${qs}`);
+        return (Array.isArray(list) ? list : []).map(normalizeProduct);
+      } catch (e) {
+        if (e.status === 404) return [];
+        throw e;
+      }
+    },
+
+    async getProduct(store, productId) {
+      return normalizeProduct(await api(store, 'GET', `/products/${encodeURIComponent(productId)}`));
+    },
+
     // Cupón de uso único (max_uses: 1). El código es aleatorio y no adivinable.
-    async createCoupon(store, { code, type, value, endDate, firstPurchase = false }) {
+    // products: lista de IDs de producto a los que se limita el descuento (producto de regalo).
+    async createCoupon(store, { code, type, value, endDate, firstPurchase = false, products = null }) {
       const body = { code, type, max_uses: 1, combines_with_other_discounts: false };
       if (firstPurchase) body.first_consumer_purchase = true;
+      if (products?.length) body.products = products.map(Number);
       if (type !== 'shipping') body.value = Number(value).toFixed(2);
       if (endDate) body.end_date = endDate;
       const c = await api(store, 'POST', '/coupons', body);
@@ -125,5 +145,25 @@ export function normalizeOrder(o) {
     coupons: (Array.isArray(o.coupon) ? o.coupon : []).map((c) => String(c?.code || '').toUpperCase()).filter(Boolean),
     paid: o.payment_status === 'paid',
     cancelled: o.status === 'cancelled' || o.payment_status === 'refunded' || o.payment_status === 'voided',
+  };
+}
+
+const texto = (v) => (v && typeof v === 'object' ? (v.es || Object.values(v)[0] || '') : String(v || ''));
+
+// Producto en formato común. price = el precio más bajo que paga hoy un cliente (con promoción si tiene).
+export function normalizeProduct(p) {
+  const variants = Array.isArray(p.variants) ? p.variants : [];
+  const precios = variants
+    .map((v) => (Number(v.promotional_price) > 0 ? Number(v.promotional_price) : Number(v.price)))
+    .filter((n) => n > 0);
+  return {
+    id: String(p.id),
+    name: texto(p.name) || 'Producto',
+    image: p.images?.[0]?.src || null,
+    url: p.canonical_url || null,
+    price: precios.length ? Math.min(...precios) : null,
+    // stock null = sin control de stock (siempre disponible).
+    inStock: variants.length === 0 || variants.some((v) => v.stock == null || Number(v.stock) > 0),
+    published: p.published !== false,
   };
 }
