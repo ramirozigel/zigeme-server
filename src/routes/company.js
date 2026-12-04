@@ -4,6 +4,7 @@ import express from 'express';
 import { hashPassword, checkPassword, sign, verify, readCookie } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { recordSale, httpError, storeForAdapter } from '../core/ledger.js';
+import { NIVELES, programaNiveles, validarNiveles, nivelPorGasto } from '../core/niveles.js';
 
 const TOKEN_TTL = 7 * 86400;
 const MAX_LOGO = 300 * 1024; // data URL
@@ -154,14 +155,22 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
     res.json({ indicadores: k, ventas, cupones, dashboard: { actual: periodos[0], anterior: periodos[1], recompra: rec, semanas, cupones: usados } });
   }));
 
+  async function nivelesDe(storeId) {
+    const { rows: [t] } = await pool.query(`SELECT * FROM tier_programs WHERE store_id = $1`, [storeId]);
+    return programaNiveles(t);
+  }
+
   // Clientes de la tienda: compradores (con o sin cuenta ZIGEME) y su saldo en esta tienda.
+  // Si la tienda tiene niveles activos, cada cliente trae su nivel (gastado en los últimos X meses).
   r.get('/stores/:id/customers', wrap(async (req, res) => {
     const s = await ownStore(req);
+    const prog = await nivelesDe(s.id);
     const { rows } = await pool.query(
       `SELECT COALESCE(pe.email, p.buyer_email) AS email, COALESCE(pe.dni, p.buyer_dni) AS dni, pe.name,
               to_char(pe.birth_date, 'YYYY-MM-DD') AS "birthDate", (p.person_id IS NOT NULL) AS registrado,
               COUNT(*)::int AS compras, SUM(p.amount)::float AS gastado, SUM(p.brand_points)::int AS acumulados,
               MAX(p.created_at) AS ultima,
+              COALESCE(SUM(p.amount) FILTER (WHERE p.created_at >= now() - make_interval(months => $2)), 0)::float AS "gastadoNivel",
               COUNT(*) FILTER (WHERE p.stamp)::int AS sellos,
               CASE WHEN COUNT(*) > 1 THEN ROUND((EXTRACT(EPOCH FROM MAX(p.created_at) - MIN(p.created_at)) / 86400 / (COUNT(*) - 1))::numeric, 1)::float END AS "diasRecompra",
               CASE WHEN p.person_id IS NULL THEN SUM(p.brand_points)::int
@@ -169,8 +178,35 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
        FROM purchases p LEFT JOIN people pe ON pe.id = p.person_id
        WHERE p.store_id = $1 AND p.status = 'credited'
        GROUP BY p.person_id, COALESCE(pe.email, p.buyer_email), COALESCE(pe.dni, p.buyer_dni), pe.name, pe.birth_date
-       ORDER BY acumulados DESC LIMIT 500`, [s.id]);
-    res.json({ clientes: rows });
+       ORDER BY acumulados DESC LIMIT 500`, [s.id, prog?.months || 12]);
+    const conNivel = prog?.active;
+    res.json({ clientes: rows.map((c) => ({ ...c, ...(conNivel ? nivelPorGasto(c.gastadoNivel, prog) : { nivel: null }) })) });
+  }));
+
+  // Niveles de cliente (Bronce, Gold, Platinum, Zafiro): la tienda elige los montos y los meses.
+  r.get('/stores/:id/levels', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const prog = await nivelesDe(s.id);
+    const meses = prog?.months || 12;
+    const { rows } = await pool.query(
+      `SELECT SUM(amount)::float AS gastado FROM purchases
+       WHERE store_id = $1 AND status = 'credited' AND created_at >= now() - make_interval(months => $2)
+       GROUP BY COALESCE(person_id::text, buyer_email, buyer_dni)`, [s.id, meses]);
+    const cuantos = Object.fromEntries(NIVELES.map((n) => [n.key, 0]));
+    if (prog) for (const c of rows) { const n = nivelPorGasto(c.gastado, prog).nivel; if (n) cuantos[n]++; }
+    res.json({ programa: prog, clientes: prog ? cuantos : null });
+  }));
+
+  r.post('/stores/:id/levels', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const { programa: p, error } = validarNiveles(req.body);
+    if (error) throw httpError(400, error);
+    await pool.query(
+      `INSERT INTO tier_programs (store_id, active, months, gold_min, platinum_min, zafiro_min, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6, now())
+       ON CONFLICT (store_id) DO UPDATE SET active=$2, months=$3, gold_min=$4, platinum_min=$5, zafiro_min=$6, updated_at=now()`,
+      [s.id, p.active, p.months, p.gold, p.platinum, p.zafiro]);
+    res.json({ ok: true });
   }));
 
   // Tarjeta de sellos de la tienda.
