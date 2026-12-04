@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { sign, readCookie, hashPassword, checkPassword } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { enSegundoPlano } from '../core/background.js';
-import { baseUrlFor } from './password.js';
+import { baseUrlFor, crearLinkDeClave, RESET_TTL_MIN } from './password.js';
 import { claimPendingPurchases } from '../core/ledger.js';
 
 export const ADMIN_LINK_MIN = 15;
@@ -39,7 +39,7 @@ const PAGO = { prueba: 'Período de prueba', al_dia: 'Al día', debe: 'Debe', si
 const MOTIVO = { purchase: 'Compra', reversal: 'Venta anulada', redemption: 'Canje', birthday: 'Cumpleaños', welcome: 'Bienvenida' };
 const ACCION = {
   login: 'Entró al panel', password: 'Cambió su clave', logout: 'Salió del panel', suspend: 'Suspendió la tienda', reactivate: 'Reactivó la tienda',
-  billing: 'Cambió el pago', impersonate: 'Entró como la tienda', view_person: 'Miró un socio', edit_person: 'Corrigió datos de un socio',
+  billing: 'Cambió el pago', impersonate: 'Entró como la tienda', view_person: 'Miró un socio', edit_person: 'Corrigió datos de un socio', send_reset: 'Mandó link para cambiar la clave',
 };
 const PLATAFORMA = { tiendanube: 'Tienda Nube', shopify: 'Shopify' };
 
@@ -157,6 +157,12 @@ export function adminRoutes({ pool, config, mailer, log = console }) {
   const errorMsg = (t) => `<div class="error">${t}</div>`;
   const okMsg = (t) => `<div class="ok-msg">${t}</div>`;
   const linkBase = (req) => (adminHost() ? `https://${adminHost()}` : baseUrlFor(req, config));
+  // Links para clientes y comercios: siempre el dominio público (nunca la dirección del panel).
+  const publicBase = (req) => (adminHost() ? config.appUrl : baseUrlFor(req, config));
+  async function mandarLinkDeClave(req, kind, accountId, email) {
+    const link = await crearLinkDeClave(pool, kind, accountId, publicBase(req));
+    await mailer.sendReset(email, link, RESET_TTL_MIN);
+  }
 
   function loginPage(msg = '') {
     if (!admins().length) {
@@ -411,7 +417,9 @@ ${suspendida ? `<div class="aviso"><b>Suspendida el ${fechaHora(s.suspended_at)}
 <p class="nota">Abre el panel del comercio tal como lo ve él, en modo <b>solo lectura</b> y por 1 hora. Queda anotado en el registro.</p>
 <div class="acciones">
 <form method="post" action="/admin/tiendas/${s.id}/entrar"><button class="sol" ${s.company_id ? '' : 'disabled'}>Entrar como la tienda</button></form>
+${s.login_email ? `<form method="post" action="/admin/tiendas/${s.id}/clave"><button>Mandar link para cambiar la clave</button></form>` : ''}
 </div>
+<p class="nota">${s.login_email ? `El link llega a ${esc(s.login_email)}, vence en 1 hora y sirve una sola vez.` : 'La empresa todavía no creó email y clave: entra desde el admin de Tienda Nube.'}</p>
 <h2 style="margin-top:20px">${suspendida ? 'Reactivar' : 'Suspender'}</h2>
 ${suspendida
     ? `<form class="linea" method="post" action="/admin/tiendas/${s.id}/reactivar"><button>Reactivar la tienda</button></form>
@@ -570,6 +578,9 @@ ${movs.map((m) => `<tr><td>${fechaHora(m.created_at)}</td><td>${m.store_id == nu
 <section><h2>Cupones</h2><div class="tabla"><table><tr><th>Fecha</th><th>Tienda</th><th>Premio</th><th>Código</th><th>Estado</th></tr>
 ${cupones.map((c) => `<tr><td>${fechaHora(c.created_at)}</td><td>${esc(c.tienda)}</td><td>${esc(c.title)}${c.error ? `<div class="nota">${esc(c.error)}</div>` : ''}</td><td><code>${esc(c.code || '—')}</code></td><td>${estadoCupon(c)}</td></tr>`).join('') || '<tr><td colspan="5">Todavía no canjeó nada.</td></tr>'}
 </table></div></section>
+<section><h2>Clave</h2>
+<p class="nota">Si el cliente no puede entrar, mandale el link para elegir una clave nueva. Llega a ${esc(p.email)}, vence en 1 hora y sirve una sola vez. No ves ni elegís su clave.</p>
+<form method="post" action="/admin/socios/${p.id}/clave"><button>Mandar link para cambiar la clave</button></form></section>
 <section><h2>Corregir datos</h2>
 <p class="nota">Para cuando un cliente llama porque se equivocó al registrarse. Si cambiás el email, tiene que volver a verificarlo en la app y le avisamos al email anterior. Todo queda en el registro.</p>
 <form method="post" action="/admin/socios/${p.id}/datos" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end">
@@ -626,6 +637,30 @@ ${cambios.length ? `<h2 style="margin-top:20px">Cambios anteriores</h2>${tablaRe
     volver('ok', 'Datos guardados.'
       + (cambiaEmail ? ' El email nuevo tiene que verificarse: la app le va a pedir el código cuando entre. Le avisamos al email anterior.' : '')
       + (recuperadas ? ` Se acreditaron ${recuperadas} compra${recuperadas === 1 ? '' : 's'} pendiente${recuperadas === 1 ? '' : 's'} con ese DNI.` : ''));
+  }));
+
+  r.post('/admin/socios/:id/clave', requireAdmin(async (req, res) => {
+    const id = Number(req_id(req.params.id));
+    const { rows: [p] } = await pool.query(`SELECT id, email FROM people WHERE id = $1`, [id]);
+    if (!p) return res.status(404).send(layout('Socios', '<div class="error">Esa persona no existe.</div>', req.admin));
+    try { await mandarLinkDeClave(req, 'person', p.id, p.email); } catch (e) {
+      log.error('No se pudo mandar el link de clave', e.message);
+      return res.redirect(303, `/admin/socios/${id}?error=` + encodeURIComponent('No se pudo mandar el email. Probá de nuevo en unos minutos.'));
+    }
+    await audit(req, 'send_reset', { personId: id, detail: { email: p.email } });
+    res.redirect(303, `/admin/socios/${id}?ok=` + encodeURIComponent(`Le mandamos el link a ${p.email}. Vence en 1 hora.`));
+  }));
+
+  r.post('/admin/tiendas/:id/clave', requireAdmin(async (req, res) => {
+    const s = await storeById(req.params.id);
+    if (!s) return res.status(404).send(layout('Tiendas', '<div class="error">Esa tienda no existe.</div>', req.admin));
+    if (!s.login_email) return res.redirect(303, `/admin/tiendas/${s.id}?error=` + encodeURIComponent('La empresa no tiene email de acceso.'));
+    try { await mandarLinkDeClave(req, 'company', s.company_id, s.login_email); } catch (e) {
+      log.error('No se pudo mandar el link de clave', e.message);
+      return res.redirect(303, `/admin/tiendas/${s.id}?error=` + encodeURIComponent('No se pudo mandar el email. Probá de nuevo en unos minutos.'));
+    }
+    await audit(req, 'send_reset', { storeId: s.id, detail: { email: s.login_email } });
+    res.redirect(303, `/admin/tiendas/${s.id}?ok=` + encodeURIComponent(`Le mandamos el link a ${s.login_email}. Vence en 1 hora.`));
   }));
 
   /* ---------- Registro ---------- */
