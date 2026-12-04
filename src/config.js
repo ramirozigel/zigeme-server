@@ -1,3 +1,5 @@
+import { proxyUrlFromEnv } from './core/proxy.js';
+
 // Configuración leída de variables de entorno. Nada secreto se escribe en el código.
 function required(name) {
   const v = process.env[name];
@@ -29,6 +31,8 @@ export function loadConfig() {
       appId: required('TIENDANUBE_APP_ID'),
       clientSecret: required('TIENDANUBE_CLIENT_SECRET'),
       apiVersion: process.env.TIENDANUBE_API_VERSION || '2025-03',
+      // Proxy con IP fija para la API (ej. la URL que da Fixie). Ver src/core/proxy.js.
+      proxyUrl: proxyUrlFromEnv(),
     },
   };
 }
