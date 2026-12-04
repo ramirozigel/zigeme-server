@@ -13,6 +13,9 @@ export const SCOPES = ['read_orders', 'read_customers', 'write_coupons', 'read_p
 
 // Eventos que registramos al instalar.
 export const WEBHOOK_EVENTS = ['order/paid', 'order/cancelled', 'app/uninstalled'];
+// Cobro por Tienda Nube: estado de la suscripción y suspensión de la app por falta de pago.
+// Si Tienda Nube todavía no habilitó el cobro para la app, el alta puede fallar: no frena la instalación.
+export const BILLING_EVENTS = ['app_subscription/updated', 'app/suspended', 'app/resumed'];
 
 export function createTiendanube({ appId, clientSecret, apiVersion, userAgent, fetchImpl = fetch }) {
   const apiBase = (storeId) => `https://api.tiendanube.com/${apiVersion}/${storeId}`;
@@ -134,6 +137,14 @@ export function createTiendanube({ appId, clientSecret, apiVersion, userAgent, f
         if (ya && ya.url === url) continue;
         if (ya) await api(store, 'PUT', `/webhooks/${ya.id}`, { event, url });
         else await api(store, 'POST', '/webhooks', { event, url });
+      }
+      for (const event of BILLING_EVENTS) {
+        const ya = existentes.find((w) => w.event === event);
+        if (ya && ya.url === url) continue;
+        try {
+          if (ya) await api(store, 'PUT', `/webhooks/${ya.id}`, { event, url });
+          else await api(store, 'POST', '/webhooks', { event, url });
+        } catch (e) { /* cobro todavía no habilitado para la app */ }
       }
     },
   };

@@ -687,7 +687,6 @@ function viewCards() {
     <section class="stack" style="gap:10px">${walletCard('zigeme')}</section>
     ${myStores().map(s => `<section class="stack" style="gap:10px">${walletCard(s.id)}</section>`).join('')}
     ${D.stores.filter(s => s.sellos && stampsIn(s.id) > 0).map(s => `<section class="stack" style="gap:10px">${stampCard(s, stampsIn(s.id), { action: true })}</section>`).join('')}
-    <p class="wnote">Muy pronto vas a poder guardarlas en Apple Wallet y Google Wallet.</p>
   </main>`;
 }
 function viewStores() {
@@ -730,6 +729,7 @@ function sResumen(st) {
   const cada = cadaTxt(rc.diasRecompra);
   const top = [...SD.customers].sort((x, y) => y.acumulados - x.acumulados).slice(0, 3);
   return `${sHead('Resumen', `Cómo viene el programa de puntos de ${esc(st.name)}. Números de los últimos 30 días.`)}
+  ${st.suscripcion && st.suscripcion !== 'active' ? `<div class="card" style="border-color:var(--bad)"><h3>Tu abono de ZIGEME está impago</h3><p class="small">Mientras tanto, tus ventas no suman puntos y tu tienda no aparece en la app. Regularizá el pago en la sección de facturación de tu admin de Tienda Nube: ZIGEME se reactiva solo.</p></div>` : ''}
   <div class="kpis">
     <div class="kpi hero"><span>Tus clientes vuelven a comprar</span><b>${cada ? esc(cada) : 'Todavía sin datos'}</b><span>${cada ? `En promedio. ${nf(rc.volvieron)} de ${nf(rc.total)} clientes ya compraron más de una vez.` : 'Aparece cuando un cliente compra por segunda vez.'}</span></div>
     <div class="kpi"><span>Ventas con ZIGEME</span><b>${ars(a.ventas)}</b>${delta(a.ventas, b.ventas)}</div>
@@ -827,8 +827,7 @@ function sCanjes(st) {
   <div class="card">
     <div class="head"><h3>Cupones generados</h3><span class="chip ok">● Creados en Tienda Nube</span></div>
     ${SD.summary.cupones.length ? `<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Cliente</th><th>Beneficio</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>${SD.summary.cupones.map(k => `<tr><td><span class="code">${esc(k.code)}</span></td><td>${esc(k.cliente)}</td><td>${esc(k.title)}</td><td class="mono">${fdate(k.date)}</td><td>${k.usedAt ? `<span class="chip ok">Usado ${fdate(k.usedAt)}</span>` : '<span class="chip">Sin usar</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">Todavía no hubo canjes.</p>'}
-  </div>
-  <div class="card"><h3>Sorteos</h3><p class="small muted">Muy pronto vas a poder armar sorteos para tus clientes con puntos.</p></div>`;
+  </div>`;
 }
 // Producto de regalo: la tienda elige del catálogo y define cuántos puntos cuesta.
 const suggestPts = price => Math.max(1, Math.round((Number(price) || 0) / 100));

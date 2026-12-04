@@ -62,7 +62,8 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
       `SELECT id, name, email, login_email AS "loginEmail", password_hash IS NOT NULL AS "hasPassword" FROM companies WHERE id = $1`, [companyId]);
     if (!c) throw httpError(401, 'Iniciá sesión como empresa');
     const { rows: stores } = await pool.query(
-      `SELECT id, name, url, platform, status, color, logo, welcome_coupon_pct::float AS "welcomePct", installed_at AS "installedAt"
+      `SELECT id, name, url, platform, status, color, logo, welcome_coupon_pct::float AS "welcomePct", installed_at AS "installedAt",
+              COALESCE(tn_subscription, 'active') AS "suscripcion"
        FROM stores WHERE company_id = $1 ORDER BY id`, [companyId]);
     const data = verify(config.sessionSecret, (req.headers.authorization || '').replace(/^Bearer /i, ''));
     res.json({ empresa: c, tiendas: stores, soporte: data?.soporte ? true : undefined });

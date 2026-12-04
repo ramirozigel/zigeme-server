@@ -405,6 +405,7 @@ ${tiendas.map((s) => `<tr><td><a class="fila" href="/admin/tiendas/${s.id}">${es
 <h1>${esc(s.name || 'Sin nombre')} ${chip(...ESTADO[s.status])} ${pagoChip(s)}</h1>
 <p class="sub">${PLATAFORMA[s.platform] || esc(s.platform)} · ID ${esc(s.platform_store_id)} · ${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.url)}</a> · ` : ''}instalada el ${fecha(s.installed_at)}${s.uninstalled_at ? ` · desinstalada el ${fecha(s.uninstalled_at)}` : ''}<br>
 Empresa: <b>${esc(s.empresa || '—')}</b> ${esc(s.login_email || s.empresa_email || '')}</p>
+${['churn', 'suspended'].includes(s.tn_subscription) ? `<div class="aviso"><b>Abono de Tienda Nube impago</b> desde el ${fechaHora(s.tn_subscription_at)} (${s.tn_subscription === 'churn' ? 'la suscripción terminó' : 'Tienda Nube suspendió la app'}).<br>Sus ventas no suman puntos y no aparece en la app hasta que vuelva a pagar. Se reactiva sola.</div>` : ''}
 ${suspendida ? `<div class="aviso"><b>Suspendida el ${fechaHora(s.suspended_at)}</b> · Motivo: ${esc(s.suspended_reason || '—')}<br>Sus ventas no suman puntos, no aparece en la app y sus clientes no pueden canjear. Los datos y los puntos ya ganados se conservan.</div>` : ''}
 
 <div class="kpis">

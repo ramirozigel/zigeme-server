@@ -59,7 +59,7 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
     const inst = await fetch(`${base}/tiendanube/callback?code=abc`, { redirect: 'manual' });
     assert.equal(inst.status, 302);
     const cookie = inst.headers.get('set-cookie').split(';')[0];
-    assert.equal(llamadas.filter((l) => l.u.endsWith('/webhooks') && l.method === 'POST').length, 3);
+    assert.equal(llamadas.filter((l) => l.u.endsWith('/webhooks') && l.method === 'POST').length, 6); // 3 de órdenes y app + 3 de cobro
 
     // 2. Webhook order/paid (y repetido: no debe sumar dos veces)
     const body = JSON.stringify({ store_id: 555, event: 'order/paid', id: 9001 });
@@ -211,6 +211,22 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
     assert.ok(misCupones.some((k) => k.kind === 'sellos' && k.code === cs.couponCode));
     const ks = (await (await fetch(`${base}/api/company/stores/${sid}/stamps`, { headers: ca })).json());
     assert.equal(ks.indicadores.otorgados, 2); assert.equal(ks.indicadores.completadas, 1); assert.equal(ks.programa.needed, 2);
+    // Cobro por Tienda Nube: si deja de pagar (churn) no aparece en la app; al volver a pagar (phoenix) vuelve
+    const hook = async (body) => {
+      const raw = JSON.stringify(body);
+      await fetch(`${base}/webhooks/tiendanube`, { method: 'POST', body: raw, headers: { 'x-linkedstore-hmac-sha256': crypto.createHmac('sha256', 'app-secret').update(raw).digest('hex') } });
+      await new Promise((r) => setTimeout(r, 300));
+    };
+    const enApp = async () => (await (await fetch(`${base}/api/stores`)).json()).tiendas.some((t) => Number(t.id) === Number(sid));
+    await hook({ store_id: 555, event: 'app_subscription/updated', id: 1, topic: 'churn' });
+    assert.equal(await enApp(), false);
+    assert.equal((await (await fetch(`${base}/api/company/me`, { headers: ca })).json()).tiendas.find((t) => Number(t.id) === Number(sid)).suscripcion, 'churn');
+    await hook({ store_id: 555, event: 'app_subscription/updated', id: 1, topic: 'phoenix' });
+    assert.equal(await enApp(), true);
+    await hook({ store_id: 555, event: 'app/suspended', id: 1 });
+    assert.equal(await enApp(), false);
+    await hook({ store_id: 555, event: 'app/resumed', id: 1 });
+    assert.equal(await enApp(), true);
     const otra = await fetch(`${base}/api/company/stores/${sid}/summary`, { headers: { authorization: 'Bearer x' } });
     assert.equal(otra.status, 401);
 

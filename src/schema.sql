@@ -284,3 +284,8 @@ ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
 ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
 ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS resolved_by TEXT;
 ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS resolution TEXT;
+
+-- v: cobro por Tienda Nube (Billing). Estado de la suscripción que avisa Tienda Nube por webhook.
+-- NULL o 'active' = al día; 'churn' = dejó de pagar; 'suspended' = Tienda Nube suspendió la app.
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS tn_subscription TEXT;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS tn_subscription_at TIMESTAMPTZ;

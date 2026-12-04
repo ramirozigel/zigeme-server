@@ -53,7 +53,7 @@ export function soporteRoutes({ pool, config, mailer, log }) {
 <li><b>¿Quiero devolver un producto que compré en una tienda?</b> Eso se pide en la tienda donde compraste: cada tienda online tiene su propio botón de arrepentimiento.</li>
 <li><b>Olvidé mi clave.</b> En la pantalla de entrada tocá "¿Olvidaste tu clave?".</li>
 </ul>
-<p class="nota"><a href="/terminos">Términos</a> · <a href="/privacidad">Privacidad</a></p>`)));
+<p class="nota"><a href="/terminos">Términos</a> · <a href="/terminos-comercios">Términos para comercios</a> · <a href="/privacidad">Privacidad</a></p>`)));
 
   const formulario = (v = {}, err = '') => page('Botón de arrepentimiento', `
 <h1>Botón de arrepentimiento</h1>
