@@ -4,6 +4,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { hashPassword, checkPassword, sign, verify } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
+import { nivelPorGasto, programaNiveles } from '../core/niveles.js';
 import { claimPendingPurchases, balances, redeem, welcomeCoupon, redeemStampCard, httpError } from '../core/ledger.js';
 
 const TOKEN_TTL = 30 * 86400;
@@ -166,8 +167,9 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
   r.get('/stores', wrap(async (req, res) => {
     const { rows } = await pool.query(
       `SELECT s.id, s.name, s.url, s.color, s.logo, s.platform, s.welcome_coupon_pct::float AS "welcomePct",
-              CASE WHEN sp.active THEN json_build_object('minAmount', sp.min_amount::float, 'needed', sp.stamps_needed, 'title', sp.reward_title) END AS sellos
-       FROM stores s LEFT JOIN stamp_programs sp ON sp.store_id = s.id
+              CASE WHEN sp.active THEN json_build_object('minAmount', sp.min_amount::float, 'needed', sp.stamps_needed, 'title', sp.reward_title) END AS sellos,
+              CASE WHEN tp.active THEN json_build_object('months', tp.months, 'gold', tp.gold_min::float, 'platinum', tp.platinum_min::float, 'zafiro', tp.zafiro_min::float) END AS niveles
+       FROM stores s LEFT JOIN stamp_programs sp ON sp.store_id = s.id LEFT JOIN tier_programs tp ON tp.store_id = s.id
        WHERE s.status = 'active' AND COALESCE(s.tn_subscription, 'active') = 'active' ORDER BY s.name`);
     res.json({ tiendas: rows });
   }));
@@ -187,6 +189,18 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
        FROM stamp_programs sp JOIN stores s ON s.id = sp.store_id AND s.status = 'active'
        WHERE sp.active`, [personId]);
     res.json({ sellos: rows });
+  }));
+
+  // Nivel de la persona (Bronce, Gold, Platinum, Zafiro) en cada tienda con niveles activos.
+  r.get('/me/levels', wrap(async (req, res) => {
+    const personId = auth(req);
+    const { rows } = await pool.query(
+      `SELECT tp.*, (SELECT COALESCE(SUM(p.amount),0) FROM purchases p
+                     WHERE p.person_id = $1 AND p.store_id = tp.store_id AND p.status = 'credited'
+                       AND p.created_at >= now() - make_interval(months => tp.months))::float AS gastado
+       FROM tier_programs tp JOIN stores s ON s.id = tp.store_id AND s.status = 'active'
+       WHERE tp.active`, [personId]);
+    res.json({ niveles: rows.map((t) => ({ storeId: t.store_id, gastado: t.gastado, ...nivelPorGasto(t.gastado, programaNiveles(t)) })) });
   }));
 
   r.post('/stores/:id/stamp-card', wrap(async (req, res) => {

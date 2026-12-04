@@ -289,3 +289,17 @@ ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS resolution TEXT;
 -- NULL o 'active' = al día; 'churn' = dejó de pagar; 'suspended' = Tienda Nube suspendió la app.
 ALTER TABLE stores ADD COLUMN IF NOT EXISTS tn_subscription TEXT;
 ALTER TABLE stores ADD COLUMN IF NOT EXISTS tn_subscription_at TIMESTAMPTZ;
+
+-- v11: niveles de cliente por tienda (Bronce, Gold, Platinum, Zafiro).
+-- El nivel sale de lo gastado en la tienda en los últimos "months" meses (compras acreditadas, sin envío
+-- y sin las canceladas). Bronce = desde la primera compra; la tienda elige el monto mínimo de los otros tres.
+CREATE TABLE IF NOT EXISTS tier_programs (
+  store_id      BIGINT PRIMARY KEY REFERENCES stores(id),
+  active        BOOLEAN NOT NULL DEFAULT false,
+  months        INTEGER NOT NULL DEFAULT 12 CHECK (months BETWEEN 1 AND 24),
+  gold_min      NUMERIC(14,2) NOT NULL,
+  platinum_min  NUMERIC(14,2) NOT NULL,
+  zafiro_min    NUMERIC(14,2) NOT NULL,
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (gold_min > 0 AND platinum_min > gold_min AND zafiro_min > platinum_min)
+);
