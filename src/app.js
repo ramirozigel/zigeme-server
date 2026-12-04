@@ -12,6 +12,7 @@ import { companyRoutes } from './routes/company.js';
 import { createMailer } from './core/email.js';
 import { passwordRoutes } from './routes/password.js';
 import { adminRoutes } from './routes/admin.js';
+import { soporteRoutes } from './routes/soporte.js';
 
 export async function createApp({ serverless = false } = {}) {
   const config = loadConfig();
@@ -54,6 +55,7 @@ export async function createApp({ serverless = false } = {}) {
   app.use(panelRoutes({ pool, config }));
   app.use(cuentaRoutes());
   app.use(legalRoutes());
+  app.use(soporteRoutes({ pool, config, mailer, log }));
 
   return { app, config, log, tnRoutes };
 }

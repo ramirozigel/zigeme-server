@@ -13,7 +13,7 @@ main{max-width:760px;margin:0 auto;padding:20px 16px 60px}h1{font-size:1.7rem}h2
 
 export function legalRoutes() {
   const r = express.Router();
-  const contacto = () => process.env.CONTACT_EMAIL || 'contacto@zigeme.com';
+  const contacto = () => process.env.SUPPORT_EMAIL || 'soporte@zigeme.com.ar';
 
   r.get('/privacidad', (req, res) => res.send(page('Política de privacidad', `
 <p class="nota">Versión preliminar del 3 de diciembre de 2026.</p>
@@ -48,6 +48,8 @@ export function legalRoutes() {
 <ul><li>Cada tienda define sus premios y cuántos puntos cuestan.</li>
 <li>Al canjear se descuentan los puntos y se crea un cupón de uso único en la tienda, con fecha de vencimiento.</li>
 <li>Los puntos y cupones no se pueden cambiar por dinero ni transferir a otra persona.</li></ul>
+<h2>Arrepentimiento de un canje</h2>
+<p>Tenés 10 días corridos desde el canje para pedir que lo anulemos, desde el <a href="/arrepentimiento">botón de arrepentimiento</a>, sin entrar a tu cuenta. Te damos un código de seguimiento en el momento y por email. Si el cupón no se usó, lo anulamos y te devolvemos los puntos. Para devolver un producto comprado en una tienda adherida, usá el botón de arrepentimiento de esa tienda.</p>
 <h2>Cambios y baja</h2>
 <p>Podemos cambiar estas condiciones avisándote antes. Podés darte de baja cuando quieras escribiendo a <a href="mailto:${contacto()}">${contacto()}</a>. Si una tienda deja ZIGEME, sus puntos y premios dejan de estar disponibles.</p>`)));
 

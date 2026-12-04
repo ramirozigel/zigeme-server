@@ -3,11 +3,11 @@
 // Antes de abrir a clientes reales hay que configurar el proveedor.
 export function createMailer({ apiKey, from, fetchImpl = fetch }) {
   const testMode = !apiKey;
-  async function send(to, subject, text, html) {
+  async function send(to, subject, text, html, replyTo) {
     const res = await fetchImpl('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject, text, html }),
+      body: JSON.stringify({ from, to: [to], subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
     if (!res.ok) throw new Error(`No se pudo enviar el email (${res.status})`);
     return {};
@@ -40,7 +40,35 @@ export function createMailer({ apiKey, from, fetchImpl = fetch }) {
         `Pediste crear o cambiar tu clave del panel de administrador de ZIGEME. Entrá a este link (vence en ${minutes} minutos y sirve una sola vez):\n\n${link}\n\nSi no fuiste vos, ignorá este mensaje.`,
         adminLinkHtml(link, minutes));
     },
+    // Botón de arrepentimiento: aviso a la casilla de soporte (responder le escribe a la persona)
+    // y constancia con el código para la persona. En modo prueba quedan en los registros del servidor.
+    async sendArrepentimiento(supportTo, req) {
+      const filas = [['Código', req.code], ['Nombre', req.name], ['Email', req.email], ['DNI', req.dni || '–'],
+        ['Cupón', req.couponCode || '–'], ['Tienda', req.storeName || '–'], ['Canje encontrado', req.canje || 'No se encontró con esos datos'],
+        ['Detalle', req.detail || '–']];
+      const text = `Nuevo pedido de arrepentimiento de canje en ZIGEME.\n\n${filas.map(([k, v]) => `${k}: ${v}`).join('\n')}\n\nRespondé este email para escribirle a la persona. Hay que confirmarle la anulación (o el motivo si no corresponde).`;
+      if (testMode) { console.warn(`[soporte] ${text}`); return {}; }
+      return send(supportTo, `Arrepentimiento ${req.code} · ${req.name}`, text, supportHtml(filas), req.email);
+    },
+    async sendArrepentimientoAck(to, code, supportTo) {
+      if (testMode) { console.warn(`[soporte] Constancia ${code} para ${to}`); return {}; }
+      return send(to, `Recibimos tu pedido de arrepentimiento (${code})`,
+        `Recibimos tu pedido para anular un canje de ZIGEME. Tu código de seguimiento es ${code}.\n\nLo revisamos y te respondemos a este email. Si el cupón no se usó, lo anulamos y te devolvemos los puntos.\n\nPara cualquier consulta escribinos a ${supportTo} indicando el código.`,
+        ackHtml(code, supportTo), supportTo);
+    },
   };
+}
+
+function supportHtml(filas) {
+  return shell(`<tr><td style="padding-top:18px;font-size:16px"><b>Nuevo pedido de arrepentimiento de canje</b></td></tr>
+<tr><td style="padding-top:12px"><table role="presentation" width="100%" cellpadding="6" cellspacing="0" style="font-size:14px">${filas.map(([k, v]) => `<tr><td style="color:#74789a;vertical-align:top;width:120px">${escHtml(k)}</td><td style="white-space:pre-wrap">${escHtml(v)}</td></tr>`).join('')}</table></td></tr>
+<tr><td style="padding-top:14px;font-size:13px;color:#74789a">Respondé este email para escribirle a la persona.</td></tr>`);
+}
+
+function ackHtml(code, supportTo) {
+  return shell(`<tr><td style="padding-top:18px;font-size:16px">Recibimos tu pedido para anular un canje. Tu código de seguimiento es:</td></tr>
+<tr><td style="padding:18px 0"><div style="background:#ffcf3f;border-radius:12px;padding:16px;text-align:center;font-size:26px;font-weight:800;letter-spacing:.12em;font-family:'Courier New',monospace">${escHtml(code)}</div></td></tr>
+<tr><td style="font-size:14px;color:#74789a">Lo revisamos y te respondemos a este email. Si el cupón no se usó, lo anulamos y te devolvemos los puntos. Consultas: ${escHtml(supportTo)}.</td></tr>`);
 }
 
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
