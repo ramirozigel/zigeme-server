@@ -25,6 +25,7 @@ test('panel de administrador: entrada, tiendas, suspensión, soporte y socios', 
     testMode: false,
     async sendAdminCode(to, code) { enviados.push({ to, code }) },
     async sendAdminPasswordLink(to, link) { enviados.push({ to, link }) },
+    async sendEmailChanged(to, nuevo) { enviados.push({ to, nuevo }) },
   };
   const config = { appUrl: 'https://zigeme.test', sessionSecret: 'secreto-de-prueba', adminEmails: ['rami@zigeme.test'], adminHost: '' };
   const app = express();
@@ -131,6 +132,33 @@ test('panel de administrador: entrada, tiendas, suspensión, soporte y socios', 
     // Registro completo.
     const { rows: acciones } = await pool.query(`SELECT action FROM admin_audit ORDER BY id`);
     assert.deepEqual(acciones.map((a) => a.action), ['password', 'login', 'view_person', 'billing', 'suspend', 'impersonate', 'reactivate']);
+
+    // Corregir datos de un socio: DNI mal cargado, con una compra pendiente con el DNI correcto.
+    await recordSale(pool, store, { origin: 'manual', dni: '30999888', total: 30000, currency: 'ARS' });
+    await pool.query(`INSERT INTO people (email, dni, password_hash, birth_date) VALUES ('otra@mail.com','40111222','x','1995-01-01')`);
+    const datos = (body) => post(`/admin/socios/${persona.id}/datos`, { name: 'Ana López', email: 'ana@mail.com', dni: '30.999.888', birthDate: '1990-01-01', motivo: 'Llamó: DNI mal', ...body });
+    // Sin motivo, o con un DNI de otra cuenta: no cambia nada.
+    assert.match((await datos({ motivo: '' })).headers.get('location'), /error=/);
+    assert.match(decodeURIComponent((await datos({ dni: '40111222' })).headers.get('location')), /Ese DNI ya es de otra cuenta/);
+    assert.match(decodeURIComponent((await datos({ birthDate: '2015-01-01' })).headers.get('location')), /mayor de 18/);
+    const corregido = await datos({});
+    assert.match(decodeURIComponent(corregido.headers.get('location')), /Se acreditaron 1 compra pendiente/);
+    let ana = (await pool.query(`SELECT * FROM people WHERE id = $1`, [persona.id])).rows[0];
+    assert.equal(ana.dni, '30999888');
+    assert.equal(ana.name, 'Ana López');
+    assert.equal(ana.email_verified, true);
+    // Cambio de email: hay que volver a verificarlo y se avisa al anterior.
+    await datos({ email: 'ana.nueva@mail.com', motivo: 'Cambió de email' });
+    ana = (await pool.query(`SELECT * FROM people WHERE id = $1`, [persona.id])).rows[0];
+    assert.equal(ana.email, 'ana.nueva@mail.com');
+    assert.equal(ana.email_verified, false);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(enviados.at(-1), { to: 'ana@mail.com', nuevo: 'ana.nueva@mail.com' });
+    const { rows: ediciones } = await pool.query(`SELECT detail FROM admin_audit WHERE action = 'edit_person' ORDER BY id`);
+    assert.equal(ediciones.length, 2);
+    assert.equal(ediciones[0].detail.dni, '30123456 → 30999888');
+    assert.equal(ediciones[1].detail.email, 'ana@mail.com → ana.nueva@mail.com');
+    assert.match(await (await get(`/admin/socios/${persona.id}`)).text(), /Cambios anteriores/);
 
     // Salir cierra la sesión en el servidor.
     const sesion = cookies.zg_admin;
