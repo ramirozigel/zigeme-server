@@ -59,6 +59,20 @@ export function createMailer({ apiKey, from, fetchImpl = fetch }) {
       if (testMode) { console.warn(`[soporte] ${text}`); return {}; }
       return send(supportTo, `Arrepentimiento ${req.code} · ${req.name}`, text, supportHtml(filas), req.email);
     },
+    // Resultado de un arrepentimiento (aprobado o rechazado) y aviso de canje anulado desde el panel.
+    async sendArrepentimientoResultado(to, r, supportTo) {
+      const text = r.aprobado
+        ? `Aprobamos tu pedido ${r.code}: anulamos el cupón ${r.couponCode} de ${r.storeName} y te devolvimos ${r.points} puntos${r.zigeme ? ' ZIGEME' : ` de ${r.storeName}`}. Ya los ves en tu cuenta.`
+        : `Revisamos tu pedido ${r.code} y no pudimos anular el canje. Motivo: ${r.motivo}`;
+      if (testMode) { console.warn(`[soporte] ${to}: ${text}`); return {}; }
+      return send(to, r.aprobado ? `Anulamos tu canje (${r.code})` : `Tu pedido de arrepentimiento (${r.code})`,
+        `${text}\n\nConsultas: ${supportTo}.`, noticeHtml(text, supportTo), supportTo);
+    },
+    async sendCanjeAnulado(to, a, supportTo) {
+      const text = `Anulamos el cupón ${a.couponCode} de ${a.storeName} (${a.title}) y te devolvimos ${a.points} puntos${a.zigeme ? ' ZIGEME' : ` de ${a.storeName}`}. Motivo: ${a.motivo}`;
+      if (testMode) { console.warn(`[soporte] ${to}: ${text}`); return {}; }
+      return send(to, 'Anulamos un canje de ZIGEME', `${text}\n\nConsultas: ${supportTo}.`, noticeHtml(text, supportTo), supportTo);
+    },
     async sendArrepentimientoAck(to, code, supportTo) {
       if (testMode) { console.warn(`[soporte] Constancia ${code} para ${to}`); return {}; }
       return send(to, `Recibimos tu pedido de arrepentimiento (${code})`,
@@ -72,6 +86,11 @@ function supportHtml(filas) {
   return shell(`<tr><td style="padding-top:18px;font-size:16px"><b>Nuevo pedido de arrepentimiento de canje</b></td></tr>
 <tr><td style="padding-top:12px"><table role="presentation" width="100%" cellpadding="6" cellspacing="0" style="font-size:14px">${filas.map(([k, v]) => `<tr><td style="color:#74789a;vertical-align:top;width:120px">${escHtml(k)}</td><td style="white-space:pre-wrap">${escHtml(v)}</td></tr>`).join('')}</table></td></tr>
 <tr><td style="padding-top:14px;font-size:13px;color:#74789a">Respondé este email para escribirle a la persona.</td></tr>`);
+}
+
+function noticeHtml(text, supportTo) {
+  return shell(`<tr><td style="padding-top:18px;font-size:16px;line-height:1.5">${escHtml(text)}</td></tr>
+<tr><td style="padding-top:14px;font-size:14px;color:#74789a">Consultas: ${escHtml(supportTo)}.</td></tr>`);
 }
 
 function ackHtml(code, supportTo) {

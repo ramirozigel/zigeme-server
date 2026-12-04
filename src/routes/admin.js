@@ -13,6 +13,7 @@ import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { enSegundoPlano } from '../core/background.js';
 import { baseUrlFor, crearLinkDeClave, RESET_TTL_MIN } from './password.js';
 import { claimPendingPurchases } from '../core/ledger.js';
+import { adminCanjesRoutes } from './adminCanjes.js';
 
 export const ADMIN_LINK_MIN = 15;
 const SESSION_HOURS = 8;
@@ -36,10 +37,11 @@ const hoyAR = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ }); //
 
 const ESTADO = { active: ['Activa', 'ok'], suspended: ['Suspendida', 'mal'], uninstalled: ['Desinstalada', 'gris'] };
 const PAGO = { prueba: 'Período de prueba', al_dia: 'Al día', debe: 'Debe', sin_cargo: 'Sin cargo' };
-const MOTIVO = { purchase: 'Compra', reversal: 'Venta anulada', redemption: 'Canje', birthday: 'Cumpleaños', welcome: 'Bienvenida' };
+const MOTIVO = { purchase: 'Compra', reversal: 'Venta anulada', redemption: 'Canje', redemption_refund: 'Devolución de canje', birthday: 'Cumpleaños', welcome: 'Bienvenida' };
 const ACCION = {
   login: 'Entró al panel', password: 'Cambió su clave', logout: 'Salió del panel', suspend: 'Suspendió la tienda', reactivate: 'Reactivó la tienda',
   billing: 'Cambió el pago', impersonate: 'Entró como la tienda', view_person: 'Miró un socio', edit_person: 'Corrigió datos de un socio', send_reset: 'Mandó link para cambiar la clave',
+  cancel_redemption: 'Anuló un canje y devolvió los puntos', reject_withdrawal: 'Rechazó un arrepentimiento',
 };
 const PLATAFORMA = { tiendanube: 'Tienda Nube', shopify: 'Shopify' };
 
@@ -92,12 +94,14 @@ button.peligro{background:var(--coral)}button.sol,.btn.sol{background:var(--amar
 <header><span class="logo">ZIGEME <i>ADMIN</i></span>${admin ? `<nav>
 <a href="/admin" class="${title === 'Tiendas' ? 'on' : ''}">Tiendas</a>
 <a href="/admin/socios" class="${title === 'Socios' ? 'on' : ''}">Socios</a>
+<a href="/admin/canjes" class="${title === 'Canjes' ? 'on' : ''}">Canjes</a>
+<a href="/admin/arrepentimientos" class="${title === 'Arrepentimientos' ? 'on' : ''}">Arrepentimientos</a>
 <a href="/admin/registro" class="${title === 'Registro' ? 'on' : ''}">Registro</a></nav>
 <span class="yo">${esc(admin)}</span><form method="post" action="/admin/salir"><button>Salir</button></form>` : ''}</header>
 <main>${body}</main></body></html>`;
 }
 
-export function adminRoutes({ pool, config, mailer, log = console }) {
+export function adminRoutes({ pool, config, mailer, log = console, adapterFor = () => null }) {
   const r = express.Router();
   const admins = () => config.adminEmails ?? adminEmailsFrom(process.env.ADMIN_EMAILS);
   const esAdmin = (email) => !!email && admins().includes(normalizarEmail(email));
@@ -545,13 +549,13 @@ ${pendientes.map((v) => `<tr><td>${fechaHora(v.created_at)}</td><td><a href="/ad
        FROM point_movements m LEFT JOIN stores s ON s.id = m.store_id LEFT JOIN purchases pu ON pu.id = m.purchase_id
        WHERE m.person_id = $1 ORDER BY m.id DESC LIMIT 300`, [id]);
     const { rows: cupones } = await pool.query(
-      `SELECT r.created_at, s.name AS tienda, w.title, r.coupon_code AS code, r.status, r.used_at, r.error FROM redemptions r
+      `SELECT r.created_at, s.name AS tienda, w.title, r.coupon_code AS code, r.status, r.used_at, r.cancelled_at, r.error FROM redemptions r
          JOIN rewards w ON w.id = r.reward_id JOIN stores s ON s.id = r.store_id WHERE r.person_id = $1
        UNION ALL
-       SELECT c.created_at, s.name, c.pct::int || '% de bienvenida', c.coupon_code, 'issued', c.used_at, NULL FROM welcome_coupons c
+       SELECT c.created_at, s.name, c.pct::int || '% de bienvenida', c.coupon_code, 'issued', c.used_at, NULL, NULL FROM welcome_coupons c
          JOIN stores s ON s.id = c.store_id WHERE c.person_id = $1
        UNION ALL
-       SELECT k.created_at, s.name, k.title || ' (tarjeta de sellos)', k.coupon_code, k.status, k.used_at, NULL FROM stamp_cards k
+       SELECT k.created_at, s.name, k.title || ' (tarjeta de sellos)', k.coupon_code, k.status, k.used_at, NULL, NULL FROM stamp_cards k
          JOIN stores s ON s.id = k.store_id WHERE k.person_id = $1
        ORDER BY created_at DESC LIMIT 100`, [id]);
     const { rows: cambios } = await pool.query(
@@ -559,7 +563,7 @@ ${pendientes.map((v) => `<tr><td>${fechaHora(v.created_at)}</td><td><a href="/ad
     const zig = saldos.find((x) => x.store_id == null)?.saldo || 0;
     const msg = req.query.ok ? `<div class="ok-msg">${esc(req.query.ok)}</div>` : req.query.error ? `<div class="error">${esc(req.query.error)}</div>` : '';
     const nombre = (x) => (x.store_id == null ? 'ZIGEME (generales)' : `<a href="/admin/tiendas/${x.store_id}">${esc(x.name || 'Tienda')}</a>${x.status !== 'active' ? ' ' + chip(ESTADO[x.status]?.[0] || x.status, 'gris') : ''}`);
-    const estadoCupon = (c) => (c.status === 'failed' ? chip('Falló', 'mal') : c.status === 'pending' ? chip('Pendiente', 'gris') : c.used_at ? chip(`Usado el ${fecha(c.used_at)}`, 'ok') : chip('Sin usar', 'gris'));
+    const estadoCupon = (c) => (c.cancelled_at ? chip(`Anulado el ${fecha(c.cancelled_at)}`, 'gris') : c.status === 'failed' ? chip('Falló', 'mal') : c.status === 'pending' ? chip('Pendiente', 'gris') : c.used_at ? chip(`Usado el ${fecha(c.used_at)}`, 'ok') : chip('Sin usar', 'gris'));
     res.send(layout('Socios', `${msg}<p class="nota"><a href="/admin/socios">← Buscar socios</a></p>
 <h1>${esc(p.name || p.email)}</h1>
 <p class="sub">${esc(p.email)} ${p.email_verified ? chip('Email verificado', 'ok') : chip('Email sin verificar', 'mal')} · DNI ${esc(p.dni)} · nació el ${fecha(fechaISO(p.birth_date) + 'T12:00:00')} · registrada el ${fecha(p.created_at)}</p>
@@ -680,6 +684,8 @@ ${rows.map((a) => `<tr><td>${fechaHora(a.created_at)}</td><td>${esc(a.admin_emai
     res.send(layout('Registro', `<h1>Registro</h1><p class="sub">Todo lo que se hizo desde este panel: entradas, suspensiones, cambios de pago, entradas como tienda y socios consultados.</p>
 <section>${tablaRegistro(rows)}</section>`, req.admin));
   }));
+
+  adminCanjesRoutes(r, { pool, adapterFor, mailer, log, config, layout, requireAdmin, audit });
 
   return r;
 }

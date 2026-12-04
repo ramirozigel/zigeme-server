@@ -120,6 +120,12 @@ export function createTiendanube({ appId, clientSecret, apiVersion, userAgent, f
       return { id: String(c.id), code: c.code };
     },
 
+    // Borra un cupón (anulación de un canje). Si ya no existe en la tienda, da lo mismo.
+    async deleteCoupon(store, couponId) {
+      try { await api(store, 'DELETE', `/coupons/${encodeURIComponent(couponId)}`); }
+      catch (e) { if (e.status !== 404) throw e; }
+    },
+
     async registerWebhooks(store, baseUrl) {
       const existentes = await api(store, 'GET', '/webhooks');
       const url = `${baseUrl}/webhooks/tiendanube`;
