@@ -79,7 +79,9 @@ ${premios.map((p) => `<tr><td>${esc(p.title)}</td><td>${p.cost_points} pts</td><
 <section><h2>Cupón de bienvenida</h2>
 <form method="post" action="/panel/bienvenida">
 <label>% para socios ZIGEME que nunca compraron<input name="pct" type="number" min="0" max="90" value="${store.welcome_coupon_pct ?? ''}"></label>
-<button>Guardar</button></form></section>`));
+<button>Guardar</button></form></section>
+
+<p class="nota">¿Necesitás ayuda? Escribinos a <a href="mailto:${esc(config.supportEmail || 'soporte@zigeme.com.ar')}">${esc(config.supportEmail || 'soporte@zigeme.com.ar')}</a> · <a href="/ayuda">Ayuda</a> · <a href="/arrepentimiento">Botón de arrepentimiento</a></p>`));
   });
 
   r.post('/panel/ventas', async (req, res) => {

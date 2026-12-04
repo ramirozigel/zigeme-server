@@ -470,11 +470,21 @@ const rewardLabel = r => r.product_id ? 'Producto de regalo' : r.coupon_type ===
 const reasonLabel = m => ({ purchase: m.origin === 'manual' ? 'Compra en el local' : 'Compra online', reversal: 'Compra anulada', redemption: 'Canje', redemption_refund: 'Devolución de canje', birthday: 'Cumpleaños', welcome: 'Bienvenida' }[m.reason] || m.reason);
 function couponsTable(list) {
   if (!list.length) return '<p class="muted small">Todavía no tenés cupones.</p>';
-  return `<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Beneficio</th><th>Vence</th></tr></thead><tbody>${list.map(k => `<tr><td><button class="code" style="border:0;cursor:pointer" data-act="copy" data-v="${esc(k.code)}" title="Copiar">${esc(k.code)}</button></td><td>${esc(k.title)}<br><span class="small muted">${esc(k.storeName)}</span></td><td class="mono">${fdate(k.endDate)}</td></tr>`).join('')}</tbody></table></div><p class="small muted">Tocá el código para copiarlo. Cada cupón vale una sola vez.</p>`;
+  return `<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Beneficio</th><th>Vence</th></tr></thead><tbody>${list.map(k => `<tr><td><button class="code" style="border:0;cursor:pointer" data-act="copy" data-v="${esc(k.code)}" title="Copiar">${esc(k.code)}</button></td><td>${esc(k.title)}<br><span class="small muted">${esc(k.storeName)}</span></td><td class="mono">${fdate(k.endDate)}</td></tr>`).join('')}</tbody></table></div><p class="small muted">Tocá el código para copiarlo. Cada cupón vale una sola vez. ¿Te arrepentiste de un canje? Tenés 10 días: <a class="lnk" href="/arrepentimiento" target="_blank">botón de arrepentimiento</a>.</p>`;
 }
 function activityTable(list) {
   if (!list.length) return '<p class="muted small">Todavía no hay movimientos.</p>';
   return `<div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Puntos</th></tr></thead><tbody>${list.map(m => `<tr><td class="mono">${fdate(m.date)}</td><td>${reasonLabel(m)}${m.amount ? ` · ${ars(m.amount)}` : ''}${m.storeId === null ? '<br><span class="small muted">Puntos ZIGEME</span>' : ''}</td><td class="num ${m.points >= 0 ? 'plus' : 'minus'}">${m.points > 0 ? '+' : ''}${nf(m.points)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+// Ayuda y botón de arrepentimiento (Res. 424/2020): visibles desde la primera pantalla y en cada cuenta.
+const SOPORTE = 'soporte@zigeme.com.ar';
+function helpLinks() {
+  return `<p class="small muted help-links"><a class="lnk" href="/ayuda" target="_blank">Ayuda / Soporte</a> · <a class="lnk" href="/arrepentimiento" target="_blank">Botón de arrepentimiento</a> · <a class="lnk" href="/privacidad" target="_blank">Privacidad</a> · <a class="lnk" href="/terminos" target="_blank">Términos</a></p>`;
+}
+function helpCard(quien) {
+  return `<div class="card"><h3>¿Necesitás ayuda?</h3>
+    <p class="small muted">${quien === 'comercio' ? 'Consultas sobre tu tienda, cupones o puntos de tus clientes' : 'Consultas sobre tus puntos, cupones o tu cuenta'}: escribinos a <a class="lnk" href="mailto:${SOPORTE}">${SOPORTE}</a>.</p>
+    <div class="acts" style="justify-content:start"><a class="btn sm pri" href="mailto:${SOPORTE}?subject=${encodeURIComponent(quien === 'comercio' ? 'Consulta de comercio ZIGEME' : 'Consulta ZIGEME')}" style="text-decoration:none">Escribir a soporte</a><a class="btn sm" href="/ayuda" target="_blank" style="text-decoration:none">Ver ayuda</a></div></div>`;
 }
 function themePicker() {
   let t = 'auto'; try { t = localStorage.getItem('zigeme-theme') || 'auto' } catch (e) {}
@@ -558,6 +568,7 @@ function viewAuth() {
       <p class="muted" style="font-size:1.05rem">Sumá puntos en cada marca adherida y canjealos por descuentos.</p>
     </section>`}
     <section class="${ui.authTab === 'login' ? 'card' : 'stack'}">${box}</section>
+    ${helpLinks()}
   </main>`;
 }
 function viewVerify() {
@@ -655,8 +666,9 @@ function viewAccount() {
     </tbody></table></div></div>
     <section class="stack"><div class="sec">Todos mis cupones</div>${couponsTable(D.coupons)}</section>
     <section class="stack"><div class="sec">Todos mis movimientos</div>${activityTable(D.activity)}</section>
+    ${helpCard('cliente')}
     ${themePicker()}
-    <p class="small muted"><a class="lnk" href="/privacidad" target="_blank">Privacidad</a> · <a class="lnk" href="/terminos" target="_blank">Términos</a></p>
+    ${helpLinks()}
     <button class="btn danger" data-act="logout">Salir</button>
   </main>`;
 }
@@ -857,7 +869,9 @@ function sTienda(st) {
     </div>
     <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar acceso</button></div>
   </form>
+  ${helpCard('comercio')}
   ${themePicker()}
+  ${helpLinks()}
   <button class="btn danger" data-act="clogout">Salir</button>`;
 }
 function sellerTabbar() {

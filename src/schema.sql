@@ -256,3 +256,22 @@ ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_name TEXT;
 ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_image TEXT;
 ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_url TEXT;
 ALTER TABLE rewards ADD COLUMN IF NOT EXISTS product_price NUMERIC(14,2);
+
+-- v9: pedidos de soporte y botón de arrepentimiento (Res. 424/2020 SCI).
+-- Cada pedido tiene un código (ej. ARR-7K3QF2) que se le manda a la persona como constancia.
+CREATE TABLE IF NOT EXISTS support_requests (
+  id          BIGSERIAL PRIMARY KEY,
+  code        TEXT NOT NULL UNIQUE,
+  kind        TEXT NOT NULL CHECK (kind IN ('arrepentimiento')),
+  name        TEXT NOT NULL,
+  email       TEXT NOT NULL,
+  dni         TEXT,
+  coupon_code TEXT,
+  store_name  TEXT,
+  detail      TEXT,
+  redemption_id BIGINT REFERENCES redemptions(id),
+  status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','rejected')),
+  ip          TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS support_requests_email_idx ON support_requests (email, created_at);

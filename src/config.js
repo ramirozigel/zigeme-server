@@ -19,6 +19,8 @@ export function loadConfig() {
     databaseUrl: process.env.DATABASE_URL || process.env.POSTGRES_URL || required('DATABASE_URL'),
     sessionSecret: required('SESSION_SECRET'),
     contactEmail: required('CONTACT_EMAIL'),
+    // Casilla de soporte: recibe consultas y pedidos de arrepentimiento (reenvío de Cloudflare a Gmail).
+    supportEmail: process.env.SUPPORT_EMAIL || 'soporte@zigeme.com.ar',
     email: {
       apiKey: process.env.RESEND_API_KEY || null,
       from: process.env.EMAIL_FROM || 'ZIGEME <onboarding@resend.dev>',
