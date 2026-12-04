@@ -148,7 +148,7 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
       `SELECT 'canje' AS kind, r.coupon_code AS code, w.title AS title, r.store_id AS "storeId", s.name AS "storeName",
               COALESCE(w.product_url, s.url) AS "storeUrl", r.created_at AS date, (r.created_at + (w.valid_days || ' days')::interval)::date AS "endDate"
        FROM redemptions r JOIN rewards w ON w.id = r.reward_id JOIN stores s ON s.id = r.store_id
-       WHERE r.person_id = $1 AND r.status = 'issued'
+       WHERE r.person_id = $1 AND r.status = 'issued' AND r.cancelled_at IS NULL
        UNION ALL
        SELECT 'bienvenida', c.coupon_code, c.pct::int || '% off en tu primera compra', c.store_id, s.name,
               s.url, c.created_at, (c.created_at + interval '30 days')::date

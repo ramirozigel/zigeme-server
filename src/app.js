@@ -51,7 +51,7 @@ export async function createApp({ serverless = false } = {}) {
   app.use('/api/company', companyRoutes({ pool, config, adapterFor }));
   app.use('/api/password', passwordRoutes({ pool, config, mailer, log }));
   app.use('/api', apiRoutes({ pool, config, adapterFor, mailer }));
-  app.use(adminRoutes({ pool, config, mailer, log }));
+  app.use(adminRoutes({ pool, config, mailer, log, adapterFor }));
   app.use(panelRoutes({ pool, config }));
   app.use(cuentaRoutes());
   app.use(legalRoutes());

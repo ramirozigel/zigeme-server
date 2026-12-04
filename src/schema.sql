@@ -275,3 +275,12 @@ CREATE TABLE IF NOT EXISTS support_requests (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS support_requests_email_idx ON support_requests (email, created_at);
+
+-- v10: anular canjes desde el panel de administrador (arrepentimiento o reclamo).
+-- El cupón se borra en la tienda y los puntos vuelven con un movimiento 'redemption_refund'.
+ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
+ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS cancelled_by TEXT;
+ALTER TABLE redemptions ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
+ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS resolved_by TEXT;
+ALTER TABLE support_requests ADD COLUMN IF NOT EXISTS resolution TEXT;
