@@ -261,6 +261,14 @@ button.li { cursor: pointer } button.li:hover { background: var(--sunk) }
 .wcard .qr { width: 74px; height: 74px; background: #fff; border-radius: 10px; padding: 6px }
 .wcard .qr svg { width: 100%; height: 100%; display: block }
 .wcard .wben { font-size: 0.85rem; font-weight: 500; line-height: 1.3 }
+.wcard .wben .bar { margin-top: 6px; height: 6px; background: rgb(255 255 255 / 0.28) } .wcard .wben .bar i { background: currentColor }
+.prize { background: var(--sun-soft); border-color: transparent; gap: 10px }
+.prize .ptop { display: flex; align-items: center; gap: 12px }
+.prize .pico { width: 42px; height: 42px; border-radius: 14px; background: var(--sun); color: var(--sun-ink); display: grid; place-items: center; font-size: 1.2rem; flex: 0 0 auto }
+.prize h3 { margin: 0; font-size: 1rem; line-height: 1.25 }
+.prize .bar { height: 10px; background: var(--surface) }
+.prize .pnums { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; color: var(--muted); font-weight: 600 }
+.li .bar { height: 5px; margin-top: 6px; max-width: 220px }
 .wbtns { display: flex; gap: 8px; flex-wrap: wrap }
 .wbtn { flex: 1 1 130px; min-width: 0; border: 0; border-radius: 12px; background: #000; color: #fff; padding: 8px 12px; font-size: 0.95rem; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: left; line-height: 1.1; white-space: nowrap }
 .wbtn small { display: block; font-size: 0.66rem; font-weight: 400; opacity: 0.85 }
@@ -416,6 +424,28 @@ const ptsIn = id => (D.saldos.find(x => x.store_id === id) || {}).points || 0;
 const myStores = () => D.stores.filter(s => D.saldos.some(x => x.store_id === s.id));
 const storeById = id => D.stores.find(s => s.id === id);
 const stampsIn = id => (D.stamps.find(x => x.storeId === id) || {}).have || 0;
+// Próximo premio: el más barato que todavía no alcanza. "listo" es el mejor que ya puede canjear.
+// storeId null = premios ZIGEME.
+function nextPrize(storeId) {
+  const pts = storeId === null ? zigemePts() : ptsIn(storeId);
+  const rw = D.rewards.filter(r => r.store_id === storeId);
+  const next = rw.filter(r => r.cost_points > pts).sort((a, z) => a.cost_points - z.cost_points)[0] || null;
+  const listo = rw.filter(r => r.cost_points <= pts).sort((a, z) => z.cost_points - a.cost_points)[0] || null;
+  return { pts, next, listo, pct: next ? Math.max(3, Math.min(100, Math.round(pts / next.cost_points * 100))) : 100 };
+}
+const progBar = (pct, label) => `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${label}"><i style="width:${pct}%"></i></div>`;
+function prizeCard(storeId) {
+  const { pts, next, listo, pct } = nextPrize(storeId);
+  if (!next && !listo) return '';
+  const unit = storeId === null ? 'pts ZIGEME' : 'pts';
+  // Si ya puede canjear algo, va primero con su botón; abajo, cuánto falta para el siguiente.
+  return `<section class="card prize">
+    <div class="ptop"><span class="pico" aria-hidden="true">🎁</span><div style="min-width:0"><span class="eyebrow">${listo ? '¡Ya podés canjear!' : 'Tu próximo premio'}</span><h3>${esc((listo || next).title)}</h3></div></div>
+    ${listo ? `<div class="row" style="align-items:center"><span class="small" style="flex:1 1 160px">${next ? `Y si seguís sumando, te faltan <b>${nf(next.cost_points - pts)} ${unit}</b> para <b>${esc(next.title)}</b>.` : 'Ya alcanzaste el premio más grande de esta marca.'}</span>${storeId !== null ? `<button class="btn sm pri" data-act="redeem" data-v="${listo.id}" ${ui.busy ? 'disabled' : ''}>Canjear</button>` : ''}</div>`
+      : `${progBar(pct, `${pct}% del camino al próximo premio`)}
+    <div class="pnums"><span>Tenés ${nf(pts)} ${unit}</span><span>Te faltan ${nf(next.cost_points - pts)} de ${nf(next.cost_points)}</span></div>`}
+  </section>`;
+}
 function stampCard(s, have, opts = {}) {
   const c = s.sellos, n = c.needed, full = have >= n, on = Math.min(have, n);
   return `<div class="stampcard">
@@ -458,7 +488,7 @@ function walletCard(key) {
     const avail = rw.filter(r => r.cost_points <= pts).sort((a, z) => z.cost_points - a.cost_points)[0];
     const next = rw.filter(r => r.cost_points > pts).sort((a, z) => a.cost_points - z.cost_points)[0];
     d = { bg: colorOf(s), fg: '#fff', logo: s.logo ? `<span class="wlogo" style="flex:0 1 auto"><img src="${esc(s.logo)}" alt="${esc(s.name)}"></span>` : `<span class="mono-av" style="background:rgb(255 255 255 / .2);width:36px;height:36px;border-radius:11px">${esc(s.name[0])}</span>`, name: s.logo ? '' : esc(s.name), lbl: 'Tarjeta de la marca', big: nf(pts), unit: 'pts',
-      ben: avail ? `<span class="wlbl" style="display:block">Descuento disponible</span>${esc(avail.title)}` : next ? `<span class="wlbl" style="display:block">Próximo descuento</span>${esc(next.title)} · faltan ${nf(next.cost_points - pts)} pts` : 'Sumá puntos con cada compra' };
+      ben: avail ? `<span class="wlbl" style="display:block">Premio disponible</span>${esc(avail.title)}` : next ? `<span class="wlbl" style="display:block">Próximo premio</span>${esc(next.title)} · faltan ${nf(next.cost_points - pts)} pts${progBar(nextPrize(key).pct, 'Progreso al próximo premio')}` : 'Sumá puntos con cada compra' };
   }
   return `<div class="wcard" style="background:${d.bg};color:${d.fg}">
     <div class="wtop">${d.logo}<span class="wname">${d.name}</span><span class="wlbl">${d.lbl}</span></div>
@@ -582,6 +612,17 @@ function viewVerify() {
       <div class="row"><button type="button" class="btn ghost" data-act="resend">Mandar otro código</button><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Verificar y entrar</button></div>
     </form></section></main>`;
 }
+function brandLine(s) {
+  const { pts, next, listo, pct } = nextPrize(s.id);
+  const sub = listo ? `🎁 Ya podés canjear: ${esc(listo.title)}` : next ? `Te faltan ${nf(next.cost_points - pts)} pts para ${esc(next.title)}` : 'Todavía no cargó premios';
+  return `<b>${esc(s.name)}</b><span class="s">${sub}</span>${next && !listo ? progBar(pct, 'Progreso al próximo premio') : ''}`;
+}
+function zigemeNext() {
+  const { pts, next, listo, pct } = nextPrize(null);
+  if (listo) return `<p class="small" style="font-weight:600">🎁 Con tus puntos ZIGEME ya podés canjear: ${esc(listo.title)}</p>`;
+  if (!next) return '';
+  return `<div class="stack" style="gap:6px"><p class="small" style="font-weight:600">Próximo premio ZIGEME: te faltan ${nf(next.cost_points - pts)} pts para ${esc(next.title)}</p>${progBar(pct, 'Progreso al próximo premio ZIGEME')}</div>`;
+}
 function viewHome() {
   const brands = myStores(); const total = brands.reduce((a, s) => a + ptsIn(s.id), 0);
   const first = (D.me.name || '').split(' ')[0];
@@ -592,12 +633,13 @@ function viewHome() {
       <p style="font-weight:500">Hola${first ? ' ' + esc(first) : ''}, tus puntos</p>
       <div class="bal">${nf(total)} <small>pts en ${brands.length} marca${brands.length === 1 ? '' : 's'}</small></div>
       <p class="small" style="font-weight:500;margin-top:-6px">+ ${nf(zigemePts())} pts ZIGEME de compras online</p>
+      ${zigemeNext()}
       <div class="quick"><button class="main" data-act="tab" data-v="tarjetas">Mis tarjetas</button><button data-act="tab" data-v="tiendas">Tiendas</button></div>
     </section>
     <div class="home-cols">
       <section class="home">
         <div class="sec">Tus marcas</div>
-        ${brands.map(s => `<button class="li" data-act="openBrand" data-v="${s.id}">${av(s)}<div><b>${esc(s.name)}</b><span class="s">${D.rewards.filter(r => r.store_id === s.id).length} premios para canjear</span></div><strong>${nf(ptsIn(s.id))}</strong></button>`).join('') || '<p class="muted small">Todavía no sumaste en ninguna marca.</p>'}
+        ${brands.map(s => `<button class="li" data-act="openBrand" data-v="${s.id}">${av(s)}<div>${brandLine(s)}</div><strong>${nf(ptsIn(s.id))}</strong></button>`).join('') || '<p class="muted small">Todavía no sumaste en ninguna marca.</p>'}
         <button class="li" data-act="tab" data-v="tiendas" style="border:0"><span class="mono-av" style="background:var(--sunk);color:var(--ink)">+</span><div><b>Sumá en más marcas</b><span class="s">Comprá con ${esc(D.me.email)} en cualquier tienda adherida</span></div><strong></strong></button>
       </section>
       ${D.stores.some(s => s.sellos && stampsIn(s.id) > 0) ? `<section class="home stack" style="gap:10px">
@@ -619,6 +661,7 @@ function viewBrand(s) {
   const welcome = mine.find(k => k.kind === 'bienvenida');
   return `${appbar(esc(s.name), 'closeBrand')}<main class="buyer wrap">
     <section class="stack" style="gap:10px">${walletCard(s.id)}</section>
+    ${prizeCard(s.id)}
     ${s.sellos ? `<section class="stack" style="gap:10px">${stampCard(s, stampsIn(s.id), { action: true })}</section>` : ''}
     <section class="card">
       ${!bought && s.welcomePct ? `<div class="promo" style="background:var(--sun-soft)"><span class="k" style="color:var(--ink)">Cupón de bienvenida para socios ZIGEME</span><span style="font-weight:500">${nf(s.welcomePct)}% off en tu primera compra en ${esc(s.name)}</span>
