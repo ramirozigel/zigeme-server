@@ -1,13 +1,15 @@
 // Envío de emails. Con RESEND_API_KEY configurada usa Resend (https://resend.com).
 // Sin proveedor, queda en "modo prueba": el código (o el link) se muestra en pantalla.
 // Antes de abrir a clientes reales hay que configurar el proveedor.
+import { asuntoResumen, textoResumen, htmlResumen } from './emailResumen.js';
+
 export function createMailer({ apiKey, from, fetchImpl = fetch }) {
   const testMode = !apiKey;
-  async function send(to, subject, text, html, replyTo) {
+  async function send(to, subject, text, html, replyTo, headers) {
     const res = await fetchImpl('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      body: JSON.stringify({ from, to: [to], subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}), ...(headers ? { headers } : {}) }),
     });
     if (!res.ok) throw new Error(`No se pudo enviar el email (${res.status})`);
     return {};
@@ -72,6 +74,14 @@ export function createMailer({ apiKey, from, fetchImpl = fetch }) {
       const text = `Anulamos el cupón ${a.couponCode} de ${a.storeName} (${a.title}) y te devolvimos ${a.points} puntos${a.zigeme ? ' ZIGEME' : ` de ${a.storeName}`}. Motivo: ${a.motivo}`;
       if (testMode) { console.warn(`[soporte] ${to}: ${text}`); return {}; }
       return send(to, 'Anulamos un canje de ZIGEME', `${text}\n\nConsultas: ${supportTo}.`, noticeHtml(text, supportTo), supportTo);
+    },
+    // Resumen del día siguiente a una compra (ver core/resumenCompras.js). Lleva baja en un clic (List-Unsubscribe).
+    async sendResumenCompra(to, d) {
+      if (testMode) { console.warn(`[resumen] ${to}: ${asuntoResumen(d)}`); return {}; }
+      return send(to, asuntoResumen(d), textoResumen(d), htmlResumen(d), undefined, {
+        'List-Unsubscribe': `<${d.bajaLink}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      });
     },
     async sendArrepentimientoAck(to, code, supportTo) {
       if (testMode) { console.warn(`[soporte] Constancia ${code} para ${to}`); return {}; }

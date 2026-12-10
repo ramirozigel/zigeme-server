@@ -120,10 +120,21 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
   r.get('/me', wrap(async (req, res) => {
     const { rows: [p] } = await pool.query(
       `SELECT id, email, dni, name, to_char(birth_date, 'YYYY-MM-DD') AS "birthDate",
-              email_verified AS "emailVerified", created_at AS "createdAt"
+              email_verified AS "emailVerified", created_at AS "createdAt",
+              NOT EXISTS (SELECT 1 FROM email_opt_outs o WHERE o.email = people.email) AS "recibeResumen"
        FROM people WHERE id = $1`, [auth(req)]);
     if (!p) throw httpError(401, 'Iniciá sesión');
     res.json(p);
+  }));
+
+  // Preferencias: recibir o no el resumen de puntos el día después de cada compra.
+  r.post('/me/preferences', wrap(async (req, res) => {
+    const { rows: [p] } = await pool.query(`SELECT email FROM people WHERE id = $1`, [auth(req)]);
+    if (!p) throw httpError(401, 'Iniciá sesión');
+    if (typeof req.body.recibeResumen !== 'boolean') throw httpError(400, 'Falta recibeResumen');
+    if (req.body.recibeResumen) await pool.query(`DELETE FROM email_opt_outs WHERE email = $1`, [p.email]);
+    else await pool.query(`INSERT INTO email_opt_outs (email) VALUES ($1) ON CONFLICT DO NOTHING`, [p.email]);
+    res.json({ recibeResumen: req.body.recibeResumen });
   }));
 
   r.get('/me/points', wrap(async (req, res) => {

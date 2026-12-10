@@ -9,7 +9,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const DIAS_ARREPENTIMIENTO = 10; // Ley 24.240 art. 34 y Código Civil y Comercial art. 1110
 const MAX_POR_HORA = 5;          // por email, para frenar abusos
 
-const page = (title, body) => `<!doctype html><html lang="es"><head><meta charset="utf-8">
+export const page = (title, body) => `<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ZIGEME</title>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
 <style>:root{--ink:#22264b;--bg:#fff;--card:#f4f4f6;--line:#cfd0da;--sun:#ffcf3f}@media (prefers-color-scheme:dark){:root{--ink:#f4f3ee;--bg:#12142b;--card:#1d2040;--line:#3a3e66}}

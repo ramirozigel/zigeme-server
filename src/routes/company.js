@@ -4,6 +4,7 @@ import express from 'express';
 import { hashPassword, checkPassword, sign, verify, readCookie } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { recordSale, httpError, storeForAdapter } from '../core/ledger.js';
+import { htmlResumen, asuntoResumen } from '../core/emailResumen.js';
 import { NIVELES, programaNiveles, validarNiveles, nivelPorGasto } from '../core/niveles.js';
 
 const TOKEN_TTL = 7 * 86400;
@@ -63,7 +64,7 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
       `SELECT id, name, email, login_email AS "loginEmail", password_hash IS NOT NULL AS "hasPassword" FROM companies WHERE id = $1`, [companyId]);
     if (!c) throw httpError(401, 'Iniciá sesión como empresa');
     const { rows: stores } = await pool.query(
-      `SELECT id, name, url, platform, status, color, logo, welcome_coupon_pct::float AS "welcomePct", installed_at AS "installedAt",
+      `SELECT id, name, url, platform, status, color, logo, welcome_coupon_pct::float AS "welcomePct", purchase_email AS "emailCompra", installed_at AS "installedAt",
               COALESCE(tn_subscription, 'active') AS "suscripcion"
        FROM stores WHERE company_id = $1 ORDER BY id`, [companyId]);
     const data = verify(config.sessionSecret, (req.headers.authorization || '').replace(/^Bearer /i, ''));
@@ -349,8 +350,32 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
       if (pct !== null && !(pct >= 0 && pct <= 90)) throw httpError(400, 'El cupón de bienvenida va de 0 a 90%');
       vals.push(pct || null); sets.push(`welcome_coupon_pct = $${vals.length}`);
     }
+    if ('emailCompra' in req.body) {
+      vals.push(!!req.body.emailCompra); sets.push(`purchase_email = $${vals.length}`);
+    }
     if (sets.length) await pool.query(`UPDATE stores SET ${sets.join(', ')} WHERE id = $1`, vals);
     res.json({ ok: true });
+  }));
+
+  // Ejemplo del email que reciben los clientes al día siguiente de comprar, con los premios reales de la tienda.
+  r.get('/stores/:id/purchase-email-preview', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const { rows: premios } = await pool.query(
+      `SELECT store_id, title, cost_points FROM rewards WHERE active AND (store_id = $1 OR store_id IS NULL) ORDER BY cost_points`, [s.id]);
+    const saldos = { marca: 120, zigeme: 85 };
+    const w = premios.map((p) => ({ titulo: p.title, puntos: p.cost_points, zigeme: p.store_id === null,
+      falta: Math.max(0, p.cost_points - (p.store_id === null ? saldos.zigeme : saldos.marca)) }));
+    const ejemplo = w.length ? null : [{ titulo: '10% off en tu próxima compra', puntos: 100, zigeme: false, falta: 0 }, { titulo: 'Envío gratis', puntos: 200, zigeme: false, falta: 80 }];
+    const lista = ejemplo || w;
+    const d = {
+      registrado: req.query.sinCuenta ? false : true, nombre: req.query.sinCuenta ? null : 'Ana',
+      tienda: { nombre: s.name || 'Tu tienda', url: s.url, color: /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#22264b' },
+      sumados: { marca: 25, zigeme: 25 }, saldos,
+      canjeables: lista.filter((x) => x.falta === 0).sort((a, b) => (a.zigeme - b.zigeme) || (a.puntos - b.puntos)).slice(0, 4),
+      proximo: lista.filter((x) => x.falta > 0).sort((a, b) => a.falta - b.falta)[0] || null,
+      appLink: `${config.appUrl}/app`, bajaLink: `${config.appUrl}/app`,
+    };
+    res.json({ asunto: asuntoResumen(d), html: htmlResumen(d) });
   }));
 
   return r;
