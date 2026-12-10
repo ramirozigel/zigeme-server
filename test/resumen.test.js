@@ -39,6 +39,15 @@ test('sin cuenta: invita a registrarse', () => {
   assert.match(html, /app#registro/);
 });
 
+test('el diseño sobrevive al filtro de Gmail: fondos con bgcolor, sin "background:" ni opacity', () => {
+  for (const html of [htmlResumen(ejemplo()), htmlResumen(ejemplo({ registrado: false }))]) {
+    assert.doesNotMatch(html, /background:/);
+    assert.doesNotMatch(html, /opacity/);
+    assert.doesNotMatch(html, /<(div|span|a)\b[^>]*background/);
+    for (const m of html.matchAll(/background-color:(#[0-9a-f]{6})/gi)) assert.ok(html.includes(`bgcolor="${m[1]}"`));
+  }
+});
+
 test('resúmenes de compra de punta a punta', { skip: !url && 'sin TEST_DATABASE_URL' }, async () => {
   const pool = createPool(url);
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
