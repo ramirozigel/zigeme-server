@@ -285,6 +285,7 @@ label.f .lvl { justify-self: start; margin-bottom: 2px }
 .stampcard .st-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px }
 .stampcard .st { aspect-ratio: 1; border-radius: 50%; border: 2px dashed rgb(34 38 75 / 0.35); display: grid; place-items: center; font-weight: 800; font-size: 0.8rem; color: rgb(34 38 75 / 0.45); background: rgb(255 255 255 / 0.35) }
 .stampcard .st.on { border: 0; background: #22264b; color: #ffcf3f; font-size: 1rem; transform: rotate(-8deg) }
+.stampcard .st.on { --logo-z: #ffcf3f; --logo-pt: #ff7a59 }
 .stampcard .st.last { border-style: solid }
 .stampcard .small { color: #22264b; opacity: .85 }
 .wcard { position: relative; border-radius: 20px; padding: 18px; display: grid; gap: 12px; min-height: 200px; overflow: hidden; box-shadow: 0 10px 24px rgb(21 23 46 / 0.18) }
@@ -350,6 +351,10 @@ a.lnk { color: var(--ink) }
 <body>
 <div id="app"><p class="loading">Cargando…</p></div>
 <script>
+// Logo de ZIGEME (mismo dibujo que web/marca/z.svg).
+const zMark = w => `<svg class="zmark" width="${w}" height="${Math.round(w * 66 / 72)}" viewBox="14 18 72 66" aria-hidden="true"><path d="M22 26H72L26 74H58" fill="none" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/><circle cx="76" cy="74" r="9"/></svg>`;
+const logoFull = (px, style = '') => `<span class="logo" style="font-size:${px}px;gap:${Math.round(px * 0.36)}px;${style}">${zMark(Math.round(px * 0.78))}<span class="logo-txt">ZIGEME<i class="logo-pt"></i></span></span>`;
+
 'use strict';
 /* ZIGEME · app de cliente conectada al servidor real (/api). Diseño: prototipo "La billetera soleada". */
 const API = '/api';
@@ -521,7 +526,7 @@ function stampCard(s, have, opts = {}) {
   const c = s.sellos, n = c.needed, full = have >= n, on = Math.min(have, n);
   return `<div class="stampcard">
     <div class="st-top"><div style="display:flex;align-items:center;gap:10px">${av(s)}<div><span class="small" style="display:block;font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:.68rem">Tarjeta de sellos</span><b>${esc(s.name)}</b></div></div><b>${on}/${n}</b></div>
-    <div class="st-grid" role="img" aria-label="${on} de ${n} sellos">${Array.from({ length: n }, (_, i) => `<span class="st ${i < on ? 'on' : ''} ${i === n - 1 ? 'last' : ''}">${i < on ? 'Z' : i === n - 1 ? '🎁' : i + 1}</span>`).join('')}</div>
+    <div class="st-grid" role="img" aria-label="${on} de ${n} sellos">${Array.from({ length: n }, (_, i) => `<span class="st ${i < on ? 'on' : ''} ${i === n - 1 ? 'last' : ''}">${i < on ? zMark(18) : i === n - 1 ? '🎁' : i + 1}</span>`).join('')}</div>
     <span class="small">${full ? `¡Completaste la tarjeta! Canjeala por: <b>${esc(c.title)}</b>` : `Un sello por cada compra ${c.minAmount > 0 ? `de más de <b>${ars(c.minAmount)}</b>` : ''} (sin contar el envío). Con ${n} sellos te llevás: <b>${esc(c.title)}</b>`}</span>
     ${opts.action && full ? `<div><button class="btn pri" style="background:#22264b;color:#ffcf3f" data-act="stampRedeem" data-v="${s.id}" ${ui.busy ? 'disabled' : ''}>Canjear tarjeta</button></div>` : ''}
   </div>`;
@@ -547,9 +552,6 @@ function qrSvg(seed, color = '#22264b') {
   const f = [[0, 0], [14, 0], [0, 14]].map(([x, y]) => `<rect x="${x}" y="${y}" width="7" height="7"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3"/>`).join('');
   return `<svg viewBox="0 0 21 21" fill="${color}" shape-rendering="crispEdges">${cells.join('')}${f}</svg>`;
 }
-// Logo de ZIGEME (mismo dibujo que web/marca/z.svg).
-const zMark = w => `<svg class="zmark" width="${w}" height="${Math.round(w * 66 / 72)}" viewBox="14 18 72 66" aria-hidden="true"><path d="M22 26H72L26 74H58" fill="none" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/><circle cx="76" cy="74" r="9"/></svg>`;
-const logoFull = (px, style = '') => `<span class="logo" style="font-size:${px}px;gap:${Math.round(px * 0.36)}px;${style}">${zMark(Math.round(px * 0.78))}<span class="logo-txt">ZIGEME<i class="logo-pt"></i></span></span>`;
 function walletCard(key) {
   let d;
   if (key === 'zigeme') {
