@@ -1,15 +1,16 @@
 // Política de privacidad y términos. BORRADOR: revisar con un abogado antes de abrir a clientes reales.
 import express from 'express';
+import { logoHtml, faviconLinks } from '../core/marca.js';
 
 const page = (title, body) => `<!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · ZIGEME</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · ZIGEME</title>${faviconLinks}
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
 <style>:root{--ink:#22264b;--bg:#fff;--sun:#ffcf3f}@media (prefers-color-scheme:dark){:root{--ink:#f4f3ee;--bg:#12142b}}
 body{margin:0;font-family:Rubik,system-ui,sans-serif;color:var(--ink);background:var(--bg);line-height:1.6}
 header{background:var(--sun);color:#22264b;padding:16px 20px;font-weight:800;font-size:22px}
 main{max-width:760px;margin:0 auto;padding:20px 16px 60px}h1{font-size:1.7rem}h2{font-size:1.15rem;margin-top:1.6em}
 .nota{background:#fff4cc;color:#22264b;border-radius:10px;padding:10px 14px;font-size:.9rem}a{color:inherit}</style></head>
-<body><header>ZIGEME</header><main><h1>${title}</h1>${body}</main></body></html>`;
+<body><header>${logoHtml({ size: 22 })}</header><main><h1>${title}</h1>${body}</main></body></html>`;
 
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 

@@ -2,6 +2,7 @@
 // Sin proveedor, queda en "modo prueba": el código (o el link) se muestra en pantalla.
 // Antes de abrir a clientes reales hay que configurar el proveedor.
 import { asuntoResumen, textoResumen, htmlResumen } from './emailResumen.js';
+import { logoEmail } from './marca.js';
 
 export function createMailer({ apiKey, from, fetchImpl = fetch }) {
   const testMode = !apiKey;
@@ -116,7 +117,7 @@ function shell(rows) {
   return `<!doctype html><html lang="es"><body style="margin:0;background:#f7f7fb;font-family:Arial,Helvetica,sans-serif;color:#22264b">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f7fb;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:420px;background:#ffffff;border-radius:16px;padding:28px">
-<tr><td style="font-size:22px;font-weight:800;letter-spacing:.04em">ZIGEME</td></tr>
+<tr><td>${logoEmail(140)}</td></tr>
 ${rows}
 </table></td></tr></table></body></html>`;
 }
