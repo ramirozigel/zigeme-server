@@ -14,6 +14,7 @@ import { enSegundoPlano } from '../core/background.js';
 import { baseUrlFor, crearLinkDeClave, RESET_TTL_MIN } from './password.js';
 import { claimPendingPurchases } from '../core/ledger.js';
 import { adminCanjesRoutes } from './adminCanjes.js';
+import { logoHtml, faviconData } from '../core/marca.js';
 
 export const ADMIN_LINK_MIN = 15;
 const SESSION_HOURS = 8;
@@ -57,7 +58,7 @@ function pagoChip(s) {
 function layout(title, body, admin) {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>${esc(title)} · Administrador · ZIGEME</title>
+<title>${esc(title)} · Administrador · ZIGEME</title>${faviconData}
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--amarillo:#ffcf3f;--marino:#22264b;--coral:#e0553a;--gris:#f4f4f6;--linea:#e3e3e8;--suave:#74789a}
@@ -91,7 +92,7 @@ button.peligro{background:var(--coral)}button.sol,.btn.sol{background:var(--amar
 .login{max-width:400px;margin:60px auto}.login section{padding:26px}.login input{width:100%}.login button{width:100%;margin-top:12px;padding:12px}
 .mas{color:#1f6b35;font-weight:500}.menos{color:#a8361f;font-weight:500}
 </style></head><body>
-<header><span class="logo">ZIGEME <i>ADMIN</i></span>${admin ? `<nav>
+<header><span class="logo">${logoHtml({ size: 22, oscuro: true })} <i>ADMIN</i></span>${admin ? `<nav>
 <a href="/admin" class="${title === 'Tiendas' ? 'on' : ''}">Tiendas</a>
 <a href="/admin/socios" class="${title === 'Socios' ? 'on' : ''}">Socios</a>
 <a href="/admin/canjes" class="${title === 'Canjes' ? 'on' : ''}">Canjes</a>

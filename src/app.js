@@ -16,6 +16,8 @@ import { adminRoutes } from './routes/admin.js';
 import { soporteRoutes } from './routes/soporte.js';
 import { bajaRoutes } from './routes/baja.js';
 import { enviarResumenesDeCompras } from './core/resumenCompras.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export async function createApp({ serverless = false } = {}) {
   const config = loadConfig();
@@ -43,6 +45,9 @@ export async function createApp({ serverless = false } = {}) {
   const app = express();
   app.set('trust proxy', 1);
   app.get('/health', (req, res) => res.json({ ok: true }));
+  // Logo e íconos (web/marca).
+  app.use('/marca', express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), '../web/marca'), { maxAge: '7d' }));
+  app.get('/favicon.ico', (req, res) => res.redirect(301, '/marca/favicon-32.png'));
 
   const tnRoutes = tiendanubeRoutes({ pool, tn, config, log });
 

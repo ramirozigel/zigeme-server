@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffcf3f">
 <title>ZIGEME</title>
+<link rel="icon" href="/marca/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/marca/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/marca/apple-touch-icon.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
 <style>
 /* Layout: "billetera soleada". Bloque amarillo con el saldo arriba, listas simples abajo; el panel de la tienda usa la misma paleta con navegación lateral. */
@@ -48,8 +51,13 @@ button { cursor: pointer }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface) }
 .top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line) }
 .top-in { display: flex; align-items: center; gap: 12px; padding-block: 10px; flex-wrap: wrap; max-width: 1200px; margin: 0 auto }
-.logo { font-family: var(--f-display); font-weight: 800; font-size: 1.35rem; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px }
-.logo-dot { width: 26px; height: 26px; border-radius: 50%; background: var(--sun); display: grid; place-items: center; color: var(--sun-ink); font-size: 0.75rem; font-weight: 800 }
+.logo { font-family: var(--f-display); font-weight: 800; font-size: 1.35rem; letter-spacing: 0.02em; line-height: 1; display: flex; align-items: center; gap: 8px }
+/* Logo "Z con punto": azul y coral sobre claro, amarillo y coral sobre oscuro; siempre azul sobre el amarillo. */
+:root { --logo-z: var(--accent); --logo-pt: var(--pop) }
+.auth-intro, .sunhero, .on-sun { --logo-z: #22264b; --logo-pt: #e0553a }
+.zmark { display: block; flex: none } .zmark path { stroke: var(--logo-z) } .zmark circle { fill: var(--logo-pt) }
+.logo-txt { display: inline-flex; align-items: baseline }
+.logo-pt { display: inline-block; width: 0.25em; height: 0.25em; border-radius: 50%; background: var(--logo-pt); margin-left: 0.09em }
 .tag-proto { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; background: var(--sun-soft); color: var(--ink); padding: 2px 8px; border-radius: 99px }
 .top-sp { flex: 1 }
 .who { font-size: 0.85rem; color: var(--muted) }
@@ -539,11 +547,14 @@ function qrSvg(seed, color = '#22264b') {
   const f = [[0, 0], [14, 0], [0, 14]].map(([x, y]) => `<rect x="${x}" y="${y}" width="7" height="7"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3"/>`).join('');
   return `<svg viewBox="0 0 21 21" fill="${color}" shape-rendering="crispEdges">${cells.join('')}${f}</svg>`;
 }
+// Logo de ZIGEME (mismo dibujo que web/marca/z.svg).
+const zMark = w => `<svg class="zmark" width="${w}" height="${Math.round(w * 66 / 72)}" viewBox="14 18 72 66" aria-hidden="true"><path d="M22 26H72L26 74H58" fill="none" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/><circle cx="76" cy="74" r="9"/></svg>`;
+const logoFull = (px, style = '') => `<span class="logo" style="font-size:${px}px;gap:${Math.round(px * 0.36)}px;${style}">${zMark(Math.round(px * 0.78))}<span class="logo-txt">ZIGEME<i class="logo-pt"></i></span></span>`;
 function walletCard(key) {
   let d;
   if (key === 'zigeme') {
     const brands = myStores(); const total = brands.reduce((a, s) => a + ptsIn(s.id), 0);
-    d = { bg: 'var(--sun)', fg: '#22264b', logo: '<span class="logo-dot" style="background:#22264b;color:#ffcf3f">Z</span>', name: 'ZIGEME', lbl: 'Tarjeta de socio', big: nf(zigemePts()), unit: 'pts ZIGEME',
+    d = { bg: 'var(--sun)', fg: '#22264b', logo: `<span class="on-sun" style="display:grid;place-items:center">${zMark(30)}</span>`, name: 'ZIGEME', lbl: 'Tarjeta de socio', big: nf(zigemePts()), unit: 'pts ZIGEME',
       ben: `Más ${nf(total)} pts en tus ${brands.length} marca${brands.length === 1 ? '' : 's'}.<br><span style="opacity:.75">Socio ${fdni(D.me.dni)}</span>` };
   } else {
     const s = storeById(key), pts = ptsIn(key);
@@ -656,7 +667,7 @@ function viewAuth() {
     <p class="small muted">¿Primera vez? <button class="btn sm" data-act="authTab" data-v="signup">Crear cuenta con DNI</button></p>`;
   return `<main class="auth wrap">
     ${ui.authTab === 'signup' ? appbar('Crear cuenta', 'backLogin') : ui.authTab === 'forgot' ? appbar('Recuperar clave', 'backLogin') : ui.authTab === 'reset' ? appbar('Clave nueva') : `<section class="auth-intro">
-      <div class="logo" style="color:#22264b;font-size:3rem;gap:12px;letter-spacing:-0.01em;line-height:1"><span class="logo-dot" style="background:#22264b;color:#ffcf3f;width:52px;height:52px;font-size:1.5rem">Z</span>ZIGEME</div>
+      ${logoFull(44, 'color:#22264b')}
       <h1>Una tarjeta, todas tus marcas.</h1>
       <p class="muted" style="font-size:1.05rem">Sumá puntos en cada marca adherida y canjealos por descuentos.</p>
     </section>`}
@@ -692,7 +703,7 @@ function viewHome() {
   const ini = (D.me.name || D.me.email).split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase();
   return `<main class="buyer wrap">
     <section class="sunhero">
-      <div class="row"><span class="logo" style="color:#22264b">ZIGEME</span><span class="top-sp"></span><button class="avatar" data-act="tab" data-v="cuenta">${esc(ini)}</button></div>
+      <div class="row">${logoFull(22, 'color:#22264b')}<span class="top-sp"></span><button class="avatar" data-act="tab" data-v="cuenta">${esc(ini)}</button></div>
       <p style="font-weight:500">Hola${first ? ' ' + esc(first) : ''}, tus puntos</p>
       <div class="bal">${nf(total)} <small>pts en ${brands.length} marca${brands.length === 1 ? '' : 's'}</small></div>
       <p class="small" style="font-weight:500;margin-top:-6px">+ ${nf(zigemePts())} pts ZIGEME de compras online</p>
@@ -789,7 +800,7 @@ const rewardValue = w => w.coupon_type === 'percentage' ? `${nf(w.coupon_value)}
 function sHead(title, sub) { return `<div class="head"><div class="stack" style="gap:4px"><h1>${title}</h1>${sub ? `<p class="muted small">${sub}</p>` : ''}</div></div>` }
 function sellerTop() {
   const st = curStore();
-  return `<header class="appbar" style="flex-wrap:wrap"><span class="logo-dot">Z</span>${C.tiendas.length ? `<select data-change="store" aria-label="Tienda" style="flex:1;font-weight:700">${C.tiendas.map(t => `<option value="${t.id}" ${t.id === ui.storeId ? 'selected' : ''}>${esc(t.name || 'Tienda')} · Tienda Nube${t.status === 'suspended' ? ' (suspendida)' : t.status !== 'active' ? ' (desinstalada)' : ''}</option>`).join('')}</select>` : '<h2>Tu empresa</h2>'}<button class="avatar" data-act="sview" data-v="tienda" aria-label="Tu tienda y cuenta">${st ? esc((st.name || 'T')[0]) : 'E'}</button></header>`;
+  return `<header class="appbar" style="flex-wrap:wrap">${zMark(30)}${C.tiendas.length ? `<select data-change="store" aria-label="Tienda" style="flex:1;font-weight:700">${C.tiendas.map(t => `<option value="${t.id}" ${t.id === ui.storeId ? 'selected' : ''}>${esc(t.name || 'Tienda')} · Tienda Nube${t.status === 'suspended' ? ' (suspendida)' : t.status !== 'active' ? ' (desinstalada)' : ''}</option>`).join('')}</select>` : '<h2>Tu empresa</h2>'}<button class="avatar" data-act="sview" data-v="tienda" aria-label="Tu tienda y cuenta">${st ? esc((st.name || 'T')[0]) : 'E'}</button></header>`;
 }
 function sResumen(st) {
   const k = SD.summary.indicadores, d = SD.summary.dashboard, a = d.actual, b = d.anterior, rc = d.recompra;
@@ -1046,7 +1057,7 @@ function render() {
   document.getElementById('app').innerHTML = `
   <div class="stage">
     <aside class="aside"><div class="desc stack" style="gap:10px">
-      <div class="logo"><span class="logo-dot">Z</span>ZIGEME</div>
+      ${logoFull(26)}
       <h1>Una tarjeta, todas tus marcas.</h1>
       <p class="muted">Sumá puntos en cada tienda adherida y canjealos por cupones de descuento. Abrí esta página en el celular para usarla como app.</p>
     </div></aside>

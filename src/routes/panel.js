@@ -3,13 +3,14 @@ import express from 'express';
 import { verify, readCookie } from '../core/auth.js';
 import { recordSale } from '../core/ledger.js';
 import { normalizarEmail, normalizarDni, PESOS_POR_PUNTO } from '../core/points.js';
+import { logoHtml, faviconLinks } from '../core/marca.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pesos = (n) => '$ ' + Number(n).toLocaleString('es-AR', { maximumFractionDigits: 0 });
 
 function layout(title, body) {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ZIGEME</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ZIGEME</title>${faviconLinks}
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 :root{--amarillo:#ffcf3f;--marino:#22264b;--coral:#e0553a;--fondo:#fff;--gris:#f4f4f6}
@@ -23,7 +24,7 @@ form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}label{display:flex
 input,select{font:inherit;padding:8px 10px;border:1px solid #cfd0da;border-radius:10px;min-width:120px}
 button{font:inherit;font-weight:500;background:var(--marino);color:#fff;border:0;border-radius:10px;padding:9px 16px;cursor:pointer}
 .nota{font-size:13px;opacity:.75}.ok{background:#e7f6ea;padding:10px;border-radius:10px;margin-bottom:12px}
-</style></head><body><header><b>ZIGEME</b><span>${esc(title)}</span></header><main>${body}</main></body></html>`;
+</style></head><body><header>${logoHtml({ size: 22 })}<span>${esc(title)}</span></header><main>${body}</main></body></html>`;
 }
 
 export function panelRoutes({ pool, config }) {

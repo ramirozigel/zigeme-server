@@ -1,6 +1,8 @@
 // Diseño del email "resumen de compra" (estilo billetera soleada). HTML de tablas para que se vea bien
 // en Gmail, Outlook y el Mail del celular. Lo usa createMailer().sendResumenCompra.
 
+import { logoEmail, iconoEmail } from './marca.js';
+
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nf = (n) => Number(n || 0).toLocaleString('es-AR');
 const pts = (n) => `${nf(n)} ${Number(n) === 1 ? 'punto' : 'puntos'}`;
@@ -76,7 +78,7 @@ export function htmlResumen(d) {
 
   const filaPremio = (w) => `<tr><td style="padding:10px 0;border-top:1px solid ${LINEA}">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-      <td width="44" valign="middle">${circulo(w.zigeme ? 'Z' : '★', w.zigeme ? TINTA : SOL, w.zigeme ? SOL : TINTA, 34, 15)}</td>
+      <td width="44" valign="middle">${w.zigeme ? iconoEmail(34) : circulo('★', SOL, TINTA, 34, 15)}</td>
       <td valign="middle" style="font-size:15px;color:${TINTA};font-weight:600">${esc(w.titulo)}<div style="font-size:12px;color:${GRIS};font-weight:400">${w.zigeme ? 'Premio ZIGEME' : `Premio de ${esc(d.tienda.nombre)}`}</div></td>
       <td valign="middle" align="right" style="font-size:14px;font-weight:800;color:${TINTA};white-space:nowrap">${nf(w.puntos)} pts</td>
     </tr></table></td></tr>`;
@@ -128,8 +130,7 @@ export function htmlResumen(d) {
   <tr><td>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
       <td valign="middle"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
-        <td valign="middle">${circulo('Z', SOL, TINTA, 30, 14)}</td>
-        <td valign="middle" style="padding-left:8px;font-size:22px;font-weight:800;letter-spacing:.02em;color:${TINTA}">ZIGEME</td></tr></table></td>
+        <td valign="middle">${logoEmail(140)}</td></tr></table></td>
       <td valign="middle" align="right"><table role="presentation" cellpadding="0" cellspacing="0" align="right"><tr>${pastilla(esc(d.tienda.nombre), color, sobre, '5px 12px', 12)}</tr></table></td>
     </tr></table>
   </td></tr>
