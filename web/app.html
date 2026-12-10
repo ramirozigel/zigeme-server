@@ -772,6 +772,9 @@ function viewAccount() {
     </tbody></table></div></div>
     <section class="stack"><div class="sec">Todos mis cupones</div>${couponsTable(D.coupons)}</section>
     <section class="stack"><div class="sec">Todos mis movimientos</div>${activityTable(D.activity)}</section>
+    <div class="card"><h3>Emails</h3>
+      <label class="f" style="flex-direction:row;align-items:center;gap:10px;display:flex"><input type="checkbox" data-change="resumen" ${D.me.recibeResumen !== false ? 'checked' : ''} style="width:22px;height:22px"> Resumen de puntos el día después de cada compra</label>
+      <p class="small muted">Te contamos cuántos puntos sumaste, cuántos tenés y qué podés canjear. Los emails de seguridad te llegan igual.</p></div>
     ${helpCard('cliente')}
     ${themePicker()}
     ${helpLinks()}
@@ -840,6 +843,12 @@ function sPuntos(st) {
   </form>
   ${stampForm(st)}
   ${levelForm()}
+  <form class="card" data-form="emailCompra">
+    <div class="head"><h3>Email después de cada compra</h3>${st.emailCompra !== false ? '<span class="chip ok">● Activo</span>' : '<span class="chip">Apagado</span>'}</div>
+    <p class="small muted">Al día siguiente de comprar, cada cliente recibe un email con los puntos que sumó, cuántos tiene en tu tienda y en ZIGEME, y los premios que ya puede canjear. Si todavía no tiene cuenta, lo invita a crearla para cobrar sus puntos. Sale con tu nombre y tu color; cada cliente se puede dar de baja.</p>
+    <label class="f" style="flex-direction:row;align-items:center;gap:10px;display:flex"><input type="checkbox" name="on" ${st.emailCompra !== false ? 'checked' : ''} style="width:22px;height:22px"> Mandar el email a mis clientes</label>
+    <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar</button><button type="button" class="btn" data-act="previewMail" data-v="1">Ver ejemplo</button><button type="button" class="btn" data-act="previewMail" data-v="0">Ejemplo sin cuenta</button></div>
+  </form>
   <form class="card" data-form="welcome">
     <h3>Cupón de bienvenida</h3>
     <p class="small muted">Lo ven los socios de ZIGEME que todavía no te compraron, en Tiendas adheridas. Cada uno lo pide una vez y se crea en tu tienda para su primera compra.</p>
@@ -1059,6 +1068,11 @@ async function run(fn) {
 }
 const acts = {
   closeModal, logout, clogout,
+  async previewMail(v) {
+    let d = null;
+    await run(async () => { d = await api(`/company/stores/${ui.storeId}/purchase-email-preview${v === '0' ? '?sinCuenta=1' : ''}`) });
+    if (d) modal(`<span class="eyebrow">Asunto</span><h3>${esc(d.asunto)}</h3><iframe title="Ejemplo del email" sandbox srcdoc="${esc(d.html)}" style="width:100%;height:70vh;border:1px solid var(--line);border-radius:12px;background:#f7f7fb"></iframe><div class="acts"><button class="btn pri" data-act="closeModal">Cerrar</button></div>`);
+  },
   role(v) { ui.role = v; if (ui.authTab !== 'forgot') ui.authTab = 'login'; ui.err = ''; render() },
   sview(v) { ui.sview = v; render(); toTop() },
   csort(v) { ui.csort = v; render() },
@@ -1104,6 +1118,7 @@ function fileToDataUrl(file) { return new Promise((ok, ko) => { const r = new Fi
 document.addEventListener('change', async e => {
   const k = e.target.dataset?.change; if (!k) return;
   if (k === 'store') switchStore(Number(e.target.value));
+  if (k === 'resumen') { const on = e.target.checked; run(async () => { await api('/me/preferences', { method: 'POST', body: JSON.stringify({ recibeResumen: on }) }); D.me.recibeResumen = on; toastLater(on ? 'Vas a recibir el resumen después de cada compra' : 'Listo, no te mandamos más resúmenes') }) }
   if (k === 'color') run(async () => { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ color: e.target.value }) }); await loadCompany(); toastLater('Color guardado') });
   if (k === 'logo') {
     const f = e.target.files[0]; if (!f) return;
@@ -1123,6 +1138,7 @@ const forms = {
     await api(`/company/stores/${ui.storeId}/levels`, { method: 'POST', body: JSON.stringify({ active: f.active.checked, months: Number(f.months.value), gold: f.gold.value, platinum: f.platinum.value, zafiro: f.zafiro.value }) });
     await loadStoreData(); toastLater(f.active.checked ? 'Niveles activos' : 'Niveles guardados (apagados)');
   },
+  async emailCompra(f) { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ emailCompra: f.on.checked }) }); await loadCompany(); toastLater(f.on.checked ? 'Email después de cada compra activo' : 'Email después de cada compra apagado') },
   async welcome(f) { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ welcomePct: f.pct.value }) }); await loadCompany(); toastLater('Cupón de bienvenida guardado') },
   async stamps(f) {
     await api(`/company/stores/${ui.storeId}/stamps`, { method: 'POST', body: JSON.stringify({ active: f.active.checked, minAmount: f.minAmount.value || 0, needed: Number(f.needed.value), title: f.title.value, type: f.type.value, value: f.value.value, validDays: f.validDays.value }) });
@@ -1192,7 +1208,11 @@ addEventListener('hashchange', () => { if (readResetLink()) render() });
   try { const t = localStorage.getItem('zigeme-theme'); if (t) applyTheme(t) } catch (e) {}
   const m = location.hash.match(/^#comercio(?:-(\d+))?$/);
   const sop = location.hash.match(/^#soporte=(\d+):([A-Za-z0-9_.-]+)$/);
-  if (readResetLink()) {} else if (sop) {
+  if (readResetLink()) {} else if (location.hash === '#registro') {
+    // Link del email de compra para quien todavía no tiene cuenta.
+    if (!token) { ui.role = 'cliente'; ui.authTab = 'signup' }
+    history.replaceState(null, '', location.pathname);
+  } else if (sop) {
     soporte = true; ctoken = sop[2]; try { sessionStorage.setItem('zg_soporte', sop[2]) } catch (e) {}
     ui.role = 'comercio'; ui.storeId = Number(sop[1]);
     history.replaceState(null, '', location.pathname);

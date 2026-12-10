@@ -11,5 +11,8 @@
     }
   ],
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index.js" }],
-  "crons": [{ "path": "/cron/reintentar", "schedule": "0 9 * * *" }]
+  "crons": [
+    { "path": "/cron/reintentar", "schedule": "0 9 * * *" },
+    { "path": "/cron/resumen-compras", "schedule": "0 13 * * *" }
+  ]
 }

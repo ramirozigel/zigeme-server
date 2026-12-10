@@ -303,3 +303,14 @@ CREATE TABLE IF NOT EXISTS tier_programs (
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (gold_min > 0 AND platinum_min > gold_min AND zafiro_min > platinum_min)
 );
+
+-- v12: email del día siguiente a cada compra (puntos totales, sumados y premios para canjear).
+-- La tienda lo puede apagar desde su panel. recap_sent_at = ya se avisó esa compra.
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS purchase_email BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE purchases ADD COLUMN IF NOT EXISTS recap_sent_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS purchases_recap_idx ON purchases (created_at) WHERE recap_sent_at IS NULL;
+-- Emails que se dieron de baja de los resúmenes de compra (con o sin cuenta en ZIGEME).
+CREATE TABLE IF NOT EXISTS email_opt_outs (
+  email       TEXT PRIMARY KEY,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

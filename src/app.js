@@ -14,6 +14,8 @@ import { createProxiedFetch, describeProxy } from './core/proxy.js';
 import { passwordRoutes } from './routes/password.js';
 import { adminRoutes } from './routes/admin.js';
 import { soporteRoutes } from './routes/soporte.js';
+import { bajaRoutes } from './routes/baja.js';
+import { enviarResumenesDeCompras } from './core/resumenCompras.js';
 
 export async function createApp({ serverless = false } = {}) {
   const config = loadConfig();
@@ -53,6 +55,15 @@ export async function createApp({ serverless = false } = {}) {
     res.json({ ok: true });
   });
 
+  // Email del día siguiente a cada compra (puntos, sumados y premios). En Vercel lo llama el cron
+  // de vercel.json a las 10 de Argentina; en Render, src/index.js.
+  const resumenes = () => enviarResumenesDeCompras({ pool, mailer, config, log });
+  app.get('/cron/resumen-compras', async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    if (!secret || req.get('authorization') !== `Bearer ${secret}`) return res.status(401).end();
+    try { res.json({ ok: true, ...(await resumenes()) }) } catch (e) { log.error(e); res.status(500).json({ ok: false }) }
+  });
+
   app.use(tnRoutes.router);
   app.use('/api/company', companyRoutes({ pool, config, adapterFor }));
   app.use('/api/password', passwordRoutes({ pool, config, mailer, log }));
@@ -62,6 +73,7 @@ export async function createApp({ serverless = false } = {}) {
   app.use(cuentaRoutes());
   app.use(legalRoutes());
   app.use(soporteRoutes({ pool, config, mailer, log }));
+  app.use(bajaRoutes({ pool, config }));
 
-  return { app, config, log, tnRoutes };
+  return { app, config, log, tnRoutes, resumenes };
 }
