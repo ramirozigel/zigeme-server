@@ -168,11 +168,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .brand { cursor: pointer; text-align: left; font: inherit; color: inherit }
 .brand:hover { border-color: var(--accent) }
 .brand-top { display: flex; align-items: center; gap: 10px }
-.mono-av.img { background: #fff !important; padding: 4px; border: 1px solid var(--line) }
+/* Filas y columnas con tamaño fijo: si son automáticas, un logo alto o cuadrado agranda la fila y se sale de su caja. */
+.mono-av.img { background: #fff !important; padding: 4px; grid-template: 100% / 100%; border: 1px solid var(--line) }
 .mono-av.img img { width: 100%; height: 100%; object-fit: contain; display: block }
 .wlogo { height: 36px; max-width: 120px; background: #fff; border-radius: 10px; padding: 4px 8px; display: grid; place-items: center }
-.wlogo img { max-height: 100%; max-width: 100%; display: block }
-.logo-prev { width: 120px; height: 120px; border-radius: 20px; border: 1px dashed var(--line); display: grid; place-items: center; background: #fff; overflow: hidden }
+.wlogo img { max-height: 28px; max-width: 100%; object-fit: contain; display: block }
+.logo-prev { width: 120px; height: 120px; border-radius: 20px; border: 1px dashed var(--line); display: grid; grid-template: 100% / 100%; place-items: center; background: #fff; overflow: hidden }
 .logo-prev img { max-width: 90%; max-height: 90%; object-fit: contain }
 .mono-av { width: 44px; height: 44px; border-radius: 14px; flex: 0 0 auto; display: grid; place-items: center; color: #fff; font-family: var(--f-display); font-weight: 800 }
 .bal { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1 }
