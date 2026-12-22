@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffcf3f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ZIGEME">
 <title>ZIGEME</title>
 <link rel="icon" href="/marca/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/marca/favicon-32.png" sizes="32x32">
@@ -37,7 +40,7 @@
   --ok: #5fd08f; --warn: #f2b056; --bad: #ff7a7a; --frame: #34396a; color-scheme: dark }
 
 * { box-sizing: border-box }
-body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5 }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5 }
 h1, h2, h3 { font-family: var(--f-display); line-height: 1.15; margin: 0; text-wrap: balance; letter-spacing: -0.02em }
 h1 { font-size: 1.9rem; font-weight: 800 } h2 { font-size: 1.35rem; font-weight: 700 } h3 { font-size: 1.05rem; font-weight: 700 }
 p { margin: 0 }
@@ -48,7 +51,7 @@ button { cursor: pointer }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 
 /* Barra superior */
-body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface) }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: inherit }
 .top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line) }
 .top-in { display: flex; align-items: center; gap: 12px; padding-block: 10px; flex-wrap: wrap; max-width: 1200px; margin: 0 auto }
 .logo { font-family: var(--f-display); font-weight: 800; font-size: 1.35rem; letter-spacing: 0.02em; line-height: 1; display: flex; align-items: center; gap: 8px }
@@ -320,7 +323,12 @@ label.f .lvl { justify-self: start; margin-bottom: 2px }
   .aside { position: static; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px)); background: var(--surface); border-bottom: 1px solid var(--line) }
   .aside .desc { display: none }
   .device { width: 100%; height: auto; border: 0; border-radius: 0; box-shadow: none; overflow: visible }
-  .screen { height: auto; overflow: visible; min-height: 100vh }
+  /* La barra de estado del celular toma el color de fondo de la página: amarilla cuando la pantalla arranca con el bloque amarillo. */
+  body.sunny { background: var(--sun) }
+  .screen { height: auto; overflow: visible; min-height: 100vh; background: var(--bg); box-shadow: 0 40vh 0 var(--bg); padding-top: env(safe-area-inset-top, 0px) }
+  /* Agregada a inicio en iPhone: iOS difumina los primeros píxeles debajo de la barra de estado, así que el contenido arranca más abajo. */
+  .ios-app .screen .sunhero, .ios-app .screen .auth-intro { padding-top: 34px }
+  .ios-app .appbar { padding-top: 28px }
   .view { overflow: visible; padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)) }
   .status { display: none }
   .tabbar { position: fixed; left: 0; right: 0; bottom: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px) }
@@ -1069,7 +1077,14 @@ function render() {
       ${tabs}
     </div><div id="layer"></div></div>
   </div>`;
+  syncTop(sunny);
 }
+// Color de la barra de estado del celular: sigue a la pantalla que se está viendo.
+function syncTop(sunny) {
+  document.body.classList.toggle('sunny', sunny);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(document.body).backgroundColor);
+}
+if (navigator.standalone) document.documentElement.classList.add('ios-app');
 function toTop() { const v = document.getElementById('view'); if (v) v.scrollTop = 0; scrollTo(0, 0) }
 
 /* ---------- Acciones ---------- */
