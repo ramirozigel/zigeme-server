@@ -9,6 +9,7 @@ import { htmlResumen, asuntoResumen } from '../core/emailResumen.js';
 import { AVISOS, MAX_TEXTO, avisosDeTienda, validarTexto } from '../core/avisos.js';
 import { enSegundoPlano } from '../core/background.js';
 import { tx } from '../db.js';
+import { comprasConCuenta } from '../core/cuentas.js';
 import { NIVELES, programaNiveles, validarNiveles, nivelPorGasto } from '../core/niveles.js';
 
 const TOKEN_TTL = 7 * 86400;     // entrada desde Tienda Nube
@@ -218,7 +219,8 @@ export function companyRoutes({ pool, config, adapterFor = () => null, avisos, m
             + (SELECT COUNT(*) FROM welcome_coupons WHERE store_id = $1 AND used_at IS NOT NULL)::int AS usados,
               (SELECT COUNT(*) FROM redemptions WHERE store_id = $1 AND status = 'issued')::int
             + (SELECT COUNT(*) FROM welcome_coupons WHERE store_id = $1)::int AS emitidos`, [s.id]);
-    res.json({ indicadores: k, ventas, cupones, dashboard: { actual: periodos[0], anterior: periodos[1], recompra: rec, semanas, cupones: usados } });
+    const { general: cuentas } = await comprasConCuenta(pool, s.id);
+    res.json({ indicadores: k, ventas, cupones, dashboard: { actual: periodos[0], anterior: periodos[1], recompra: rec, semanas, cupones: usados, cuentas: { ...cuentas, desde: s.installed_at } } });
   }));
 
   async function nivelesDe(storeId) {

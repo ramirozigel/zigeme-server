@@ -13,6 +13,7 @@ import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { enSegundoPlano } from '../core/background.js';
 import { baseUrlFor, crearLinkDeClave, RESET_TTL_MIN } from './password.js';
 import { claimPendingPurchases } from '../core/ledger.js';
+import { comprasConCuenta } from '../core/cuentas.js';
 import { adminCanjesRoutes } from './adminCanjes.js';
 import { logoHtml, faviconData } from '../core/marca.js';
 
@@ -56,6 +57,22 @@ function pagoChip(s) {
   return chip(PAGO[s.billing_status] || s.billing_status, 'gris');
 }
 
+// Compras de personas con cuenta: un bloque por período, con barra y detalle.
+function bloqueCuentas(titulo, d) {
+  if (!d.compras) return `<div class="cta"><h3>${titulo}</h3><p class="nota">Todavía no hay compras en este período.</p></div>`;
+  const filas = [['ya', 'Ya tenían cuenta al comprar', d.yaTenian, d.pct.yaTenian],
+    ['desp', 'Compraron y después crearon la cuenta', d.despues, d.pct.despues],
+    ['sin', 'Todavía sin cuenta', d.sinCuenta, d.pct.sinCuenta]];
+  return `<div class="cta"><h3>${titulo}</h3>
+<p class="grande"><b>${d.pct.conCuenta}%</b> ${nf(d.conCuenta)} de ${nf(d.compras)} compra${d.compras === 1 ? '' : 's'}</p>
+<div class="barra" aria-hidden="true">${filas.filter((f) => f[2]).map((f) => `<i class="${f[0]}" style="flex-grow:${f[2]}" title="${f[1]}: ${nf(f[2])} (${f[3]}%)"></i>`).join('')}</div>
+<table class="ley">${filas.map((f) => `<tr><td><i class="${f[0]}"></i>${f[1]}</td><td class="n">${nf(f[2])}</td><td class="n">${f[3]}%</td></tr>`).join('')}</table>
+<p class="nota">En personas: ${nf(d.personasConCuenta)} de ${nf(d.personas)} compradores tienen cuenta.${d.sinDatos ? ` Hay ${nf(d.sinDatos)} compra${d.sinDatos === 1 ? '' : 's'} sin datos del comprador, contada${d.sinDatos === 1 ? '' : 's'} como sin cuenta.` : ''}</p></div>`;
+}
+const seccionCuentas = (c, desde) => `<section><h2>Compras de personas con cuenta ZIGEME</h2>
+<p class="nota" style="margin-top:-6px">Del 100% de las compras, cuántas son de alguien que tiene cuenta en la app. Cuenta ventas online y cargadas a mano, sin las anuladas.</p>
+<div class="dos">${bloqueCuentas('Este mes', c.mes)}${bloqueCuentas(desde, c.total)}</div></section>`;
+
 function layout(title, body, admin) {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
@@ -91,6 +108,9 @@ button.peligro{background:var(--coral)}button.sol,.btn.sol{background:var(--amar
 .dos{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:760px){.dos{grid-template-columns:1fr}}
 .acciones{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .login{max-width:400px;margin:60px auto}.login section{padding:26px}.login input{width:100%}.login button{width:100%;margin-top:12px;padding:12px}
+.cta{background:#fff;border-radius:12px;padding:14px 16px}.cta h3{margin:0;font-size:15px}.cta .grande{margin:6px 0 10px;color:var(--suave)}.cta .grande b{font-size:32px;color:var(--marino);margin-right:4px}
+.barra{display:flex;gap:2px;height:14px;border-radius:4px;overflow:hidden}.barra i{min-width:3px;flex-basis:0}i.ya{background:#4a5bc4}i.desp{background:#e0553a}i.sin{background:#d5d7e2}
+.ley{margin:8px 0}.ley td{padding:6px 4px}.ley i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px}
 .mas{color:#1f6b35;font-weight:500}.menos{color:#a8361f;font-weight:500}
 </style></head><body>
 <header><span class="logo">${logoHtml({ size: 22, oscuro: true })} <i>ADMIN</i></span>${admin ? `<nav>
@@ -286,6 +306,8 @@ export function adminRoutes({ pool, config, mailer, log = console, adapterFor = 
               (SELECT COUNT(*) FROM people)::int AS personas,
               (SELECT COALESCE(SUM(amount),0) FROM purchases WHERE status = 'credited' AND created_at > now() - interval '30 days')::float AS ventas30,
               (SELECT COALESCE(SUM(points),0) FROM point_movements WHERE store_id IS NULL)::int AS zigeme`, [hoyAR()]);
+    const cuentas = await comprasConCuenta(pool);
+    const celdaCuentas = (d) => (d.compras ? `${d.pct.conCuenta}%<div class="nota">${nf(d.conCuenta)} de ${nf(d.compras)}</div>` : '<span class="nota">—</span>');
     const opt = (v, l) => `<option value="${v}" ${estado === v ? 'selected' : ''}>${l}</option>`;
     res.send(layout('Tiendas', `<h1>Tiendas</h1><p class="sub">Todas las tiendas que instalaron ZIGEME.</p>
 <div class="kpis">
@@ -296,17 +318,19 @@ export function adminRoutes({ pool, config, mailer, log = console, adapterFor = 
 <div class="kpi"><span>Ventas con puntos (30 días)</span><b>${pesos(k.ventas30)}</b></div>
 <div class="kpi"><span>Puntos ZIGEME en circulación</span><b>${nf(k.zigeme)}</b></div>
 </div>
+${seccionCuentas(cuentas.general, 'Desde el inicio, todas las tiendas')}
 <section><form class="linea" method="get" action="/admin">
 <label>Buscar<input name="q" value="${esc(q)}" placeholder="Nombre, web, email o ID de la tienda" style="min-width:280px"></label>
 <label>Mostrar<select name="estado">${opt('', 'Todas')}${opt('active', 'Activas')}${opt('suspended', 'Suspendidas')}${opt('uninstalled', 'Desinstaladas')}${opt('debe', 'Con pago atrasado')}</select></label>
 <button>Buscar</button></form></section>
-<div class="tabla"><table><tr><th>Tienda</th><th>Empresa</th><th>Estado</th><th>Pago</th><th>Última venta</th><th class="n">Ventas 30 días</th><th class="n">Socios</th></tr>
+<div class="tabla"><table><tr><th>Tienda</th><th>Empresa</th><th>Estado</th><th>Pago</th><th>Última venta</th><th class="n">Ventas 30 días</th><th class="n">Socios</th><th class="n">Con cuenta este mes</th><th class="n">Con cuenta desde el inicio</th></tr>
 ${tiendas.map((s) => `<tr><td><a class="fila" href="/admin/tiendas/${s.id}">${esc(s.name || 'Sin nombre')}</a><div class="nota">${PLATAFORMA[s.platform] || esc(s.platform)} · desde ${fecha(s.installed_at)}</div></td>
 <td>${esc(s.empresa || '—')}<div class="nota">${esc(s.empresa_email || '')}</div></td>
 <td>${chip(...ESTADO[s.status])}</td><td>${pagoChip(s)}</td>
 <td>${s.ultima_venta ? fecha(s.ultima_venta) : '<span class="nota">Sin ventas</span>'}</td>
-<td class="n">${pesos(s.ventas30)}<div class="nota">${nf(s.compras30)} compra${s.compras30 === 1 ? '' : 's'}</div></td><td class="n">${nf(s.socios)}</td></tr>`).join('')
-  || '<tr><td colspan="7">No hay tiendas que coincidan.</td></tr>'}
+<td class="n">${pesos(s.ventas30)}<div class="nota">${nf(s.compras30)} compra${s.compras30 === 1 ? '' : 's'}</div></td><td class="n">${nf(s.socios)}</td>
+<td class="n">${celdaCuentas(cuentas.deTienda(s.id).mes)}</td><td class="n">${celdaCuentas(cuentas.deTienda(s.id).total)}</td></tr>`).join('')
+  || '<tr><td colspan="9">No hay tiendas que coincidan.</td></tr>'}
 </table></div>`, req.admin));
   }));
 
@@ -348,6 +372,7 @@ ${tiendas.map((s) => `<tr><td><a class="fila" href="/admin/tiendas/${s.id}">${es
        LEFT JOIN stores s ON s.id = a.store_id LEFT JOIN people pe ON pe.id = a.person_id
        WHERE a.store_id = $1 ORDER BY a.id DESC LIMIT 30`, [s.id]);
     const msg = req.query.ok ? `<div class="ok-msg">${esc(req.query.ok)}</div>` : req.query.error ? `<div class="error">${esc(req.query.error)}</div>` : '';
+    const cuentas = await comprasConCuenta(pool, s.id);
     const suspendida = s.status === 'suspended';
     const popt = (v) => `<option value="${v}" ${s.billing_status === v ? 'selected' : ''}>${PAGO[v]}</option>`;
 
@@ -367,6 +392,8 @@ ${suspendida ? `<div class="aviso"><b>Suspendida el ${fechaHora(s.suspended_at)}
 <div class="kpi"><span>Canjes</span><b>${nf(k.canjes)}</b></div>
 <div class="kpi"><span>Último aviso de ${PLATAFORMA[s.platform] || 'la plataforma'}</span><b style="font-size:16px">${fechaHora(k.ultimo_aviso)}</b>${k.avisos_con_error ? `<span class="menos">${k.avisos_con_error} con error</span>` : ''}</div>
 </div>
+
+${seccionCuentas(cuentas.general, `Desde que instaló ZIGEME (${fecha(s.installed_at)})`)}
 
 <div class="dos">
 <section><h2>Soporte</h2>
