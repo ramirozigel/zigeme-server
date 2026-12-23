@@ -5,6 +5,8 @@ import crypto from 'node:crypto';
 import { hashPassword, checkPassword, sign, verify } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { nivelPorGasto, programaNiveles } from '../core/niveles.js';
+import { borrarCuenta } from '../core/borrarCuenta.js';
+import { enSegundoPlano } from '../core/background.js';
 import { claimPendingPurchases, balances, redeem, welcomeCoupon, redeemStampCard, httpError } from '../core/ledger.js';
 
 const TOKEN_TTL = 30 * 86400;
@@ -135,6 +137,17 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
     if (req.body.recibeResumen) await pool.query(`DELETE FROM email_opt_outs WHERE email = $1`, [p.email]);
     else await pool.query(`INSERT INTO email_opt_outs (email) VALUES ($1) ON CONFLICT DO NOTHING`, [p.email]);
     res.json({ recibeResumen: req.body.recibeResumen });
+  }));
+
+  // Borrar la cuenta desde la app. Pide la clave para confirmar que es la persona. No se puede deshacer.
+  r.post('/me/delete', wrap(async (req, res) => {
+    const personId = auth(req);
+    const { rows: [p] } = await pool.query(`SELECT password_hash FROM people WHERE id = $1`, [personId]);
+    if (!p) throw httpError(401, 'Iniciá sesión');
+    if (!(await checkPassword(String(req.body.password || ''), p.password_hash))) throw httpError(403, 'La clave no es correcta');
+    const email = await borrarCuenta(pool, personId);
+    if (email) enSegundoPlano(mailer.sendCuentaBorrada(email, config.supportEmail || 'soporte@zigeme.com.ar'), console, 'No se pudo avisar el borrado de la cuenta');
+    res.json({ ok: true });
   }));
 
   r.get('/me/points', wrap(async (req, res) => {

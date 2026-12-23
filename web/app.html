@@ -464,7 +464,7 @@ async function loadStoreData() {
   SD = { summary: a, customers: b.clientes, rewards: c.premios, stamps: d, levels: e };
 }
 const curStore = () => C?.tiendas.find(t => t.id === ui.storeId);
-function logout() { setToken(null); D = null; ui = { ...ui, screen: null, tab: 'inicio', brandId: null, err: '' }; render() }
+function logout() { setToken(null); D = null; ui = { ...ui, screen: null, tab: 'inicio', brandId: null, borrar: false, err: '' }; render() }
 
 async function loadAll() {
   const me = await api('/me');
@@ -724,7 +724,7 @@ function viewVerify() {
       <label class="f">Código<input name="code" inputmode="numeric" maxlength="6" required autocomplete="one-time-code"></label>
       ${ui.err ? `<p class="err">${esc(ui.err)}</p>` : ''}
       <div class="row"><button type="button" class="btn ghost" data-act="resend">Mandar otro código</button><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Verificar y entrar</button></div>
-    </form></section></main>`;
+    </form><p class="small muted">¿No querés seguir? <a class="lnk" href="/borrar-cuenta" target="_blank">Borrar mi cuenta</a></p></section></main>`;
 }
 function brandLine(s) {
   const { pts, next, listo, pct } = nextPrize(s.id);
@@ -829,7 +829,24 @@ function viewAccount() {
     ${helpCard('cliente')}
     ${themePicker()}
     ${helpLinks()}
-    <button class="btn danger" data-act="logout">Salir</button>
+    <button class="btn" data-act="logout">Salir</button>
+    <button class="btn ghost danger" data-act="borrar">Borrar mi cuenta</button>
+  </main>`;
+}
+// Borrar la cuenta (lo piden App Store y Google Play). Se confirma con la clave.
+function viewBorrar() {
+  const total = D.saldos.reduce((t, x) => t + x.points, 0), activos = D.coupons.some(k => new Date(k.endDate) >= Date.now() - 864e5);
+  return `${appbar('Borrar mi cuenta', 'noBorrar')}<main class="buyer wrap">
+    <div class="card"><h3>Qué perdés</h3>
+      <p>Se borran tus datos y ${total > 0 ? `tus <b>${nf(total)} puntos</b>` : 'tus puntos'}, sellos y niveles en todas las marcas. No se puede deshacer.</p>
+      ${activos ? '<p class="small muted">Los cupones que ya canjeaste siguen sirviendo hasta que venzan, pero no los vas a ver más acá. Copiá los códigos antes.</p>' : ''}</div>
+    <form class="card" data-form="borrar">
+      <label class="f">Tu clave, para confirmar que sos vos<input name="password" type="password" required autocomplete="current-password"></label>
+      ${ui.err ? `<p class="err" role="alert">${esc(ui.err)}</p>` : ''}
+      <button class="btn danger" ${ui.busy ? 'disabled' : ''}>Borrar mi cuenta para siempre</button>
+      <button type="button" class="btn" data-act="noBorrar">No, quiero conservarla</button>
+    </form>
+    <p class="small muted">¿No te acordás la clave? <a class="lnk" href="/borrar-cuenta" target="_blank">Confirmalo por email</a></p>
   </main>`;
 }
 
@@ -869,7 +886,7 @@ function sResumen(st) {
       <span class="ico" style="${v.origin === 'manual' ? '' : 'background:var(--sun);color:#22264b'}">${v.origin === 'manual' ? 'MAN' : 'TN'}</span>
       <div style="display:grid;gap:2px;min-width:0">
         <div style="display:flex;justify-content:space-between;gap:8px"><b style="overflow:hidden;text-overflow:ellipsis">${esc(v.cliente || '–')}</b><b>${ars(v.amount)}</b></div>
-        <span class="small muted">${v.origin === 'manual' ? 'Carga manual' : 'Tienda Nube'} · ${fdate(v.date)} · ${v.status === 'reversed' ? 'Anulada' : v.registrado ? 'Acreditada' : 'Pendiente de registro'}</span>
+        <span class="small muted">${v.origin === 'manual' ? 'Carga manual' : 'Tienda Nube'} · ${fdate(v.date)} · ${v.status === 'reversed' ? 'Anulada' : v.registrado ? 'Acreditada' : v.sinDatos ? 'Cliente sin datos' : 'Pendiente de registro'}</span>
         <span class="small">${salePoints(v)}</span>
       </div></div>`).join('') || '<p class="small muted" style="padding:14px">Todavía no entraron ventas.</p>'}</div>
   </div>
@@ -1091,7 +1108,7 @@ function render() {
     if (ui.brandId && storeById(ui.brandId)) view = viewBrand(storeById(ui.brandId));
     else if (ui.tab === 'tarjetas') view = viewCards();
     else if (ui.tab === 'tiendas') view = viewStores();
-    else if (ui.tab === 'cuenta') view = viewAccount();
+    else if (ui.tab === 'cuenta') view = ui.borrar ? viewBorrar() : viewAccount();
     else { view = viewHome(); sunny = true }
   }
   document.getElementById('app').innerHTML = `
@@ -1120,7 +1137,7 @@ function toTop() { const v = document.getElementById('view'); if (v) v.scrollTop
 /* ---------- Acciones ---------- */
 async function run(fn) {
   ui.busy = true; ui.err = ''; let msg = null;
-  try { await fn() } catch (e) { ui.err = e.message; if (ui.authTab !== 'reset' && ((ui.role === 'comercio' && C) || (ui.role === 'cliente' && token && D && !ui.screen))) msg = e.message }
+  try { await fn() } catch (e) { ui.err = e.message; if (ui.authTab !== 'reset' && !ui.borrar && ((ui.role === 'comercio' && C) || (ui.role === 'cliente' && token && D && !ui.screen))) msg = e.message }
   ui.busy = false; render();
   if (msg) toast(esc(msg));
 }
@@ -1144,7 +1161,9 @@ const acts = {
   authTab(v) { ui.authTab = v; ui.err = ''; render() },
   backLogin() { ui.authTab = 'login'; ui.err = ''; ui.forgotSent = false; ui.testLink = null; render() },
   forgot() { ui.authTab = 'forgot'; ui.err = ''; ui.forgotSent = false; ui.testLink = null; render(); toTop() },
-  tab(v) { ui.tab = v; ui.brandId = null; render(); toTop() },
+  borrar() { ui.borrar = true; ui.err = ''; render(); toTop() },
+  noBorrar() { ui.borrar = false; ui.err = ''; render(); toTop() },
+  tab(v) { ui.tab = v; ui.brandId = null; ui.borrar = false; render(); toTop() },
   openBrand(v) { ui.brandId = Number(v); render(); toTop() },
   closeBrand() { ui.brandId = null; render(); toTop() },
   setTheme(v) { try { localStorage.setItem('zigeme-theme', v) } catch (e) {} applyTheme(v); render() },
@@ -1229,6 +1248,10 @@ const forms = {
     toastLater('¡Listo! Guardamos tu clave nueva');
   },
   async login(f) { const d = await api('/sessions', { method: 'POST', body: JSON.stringify({ id: f.id.value, password: f.password.value }) }); setToken(d.token); await loadAll() },
+  async borrar(f) {
+    await api('/me/delete', { method: 'POST', body: JSON.stringify({ password: f.password.value }) });
+    logout(); toastLater('Borramos tu cuenta y tus datos');
+  },
   async signup(f) {
     const body = { dni: f.dni.value, name: f.name.value, birthDate: f.birthDate.value, email: f.email.value, password: f.password.value, acceptsPrivacy: f.acceptsPrivacy.checked };
     const d = await api('/people', { method: 'POST', body: JSON.stringify(body) }); setToken(d.token); ui.testCode = d.testCode || null; await loadAll(); if (d.emailError) toast(d.emailError);

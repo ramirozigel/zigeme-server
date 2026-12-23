@@ -15,6 +15,7 @@ import { passwordRoutes } from './routes/password.js';
 import { adminRoutes } from './routes/admin.js';
 import { soporteRoutes } from './routes/soporte.js';
 import { bajaRoutes } from './routes/baja.js';
+import { borrarCuentaRoutes } from './routes/borrarCuenta.js';
 import { enviarResumenesDeCompras } from './core/resumenCompras.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,6 +80,7 @@ export async function createApp({ serverless = false } = {}) {
   app.use(legalRoutes());
   app.use(soporteRoutes({ pool, config, mailer, log }));
   app.use(bajaRoutes({ pool, config }));
+  app.use(borrarCuentaRoutes({ pool, config, mailer, log }));
 
   return { app, config, log, tnRoutes, resumenes };
 }

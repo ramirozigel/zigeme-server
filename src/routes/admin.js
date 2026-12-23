@@ -390,6 +390,7 @@ ${tiendas.map((s) => `<tr><td><a class="fila" href="/admin/tiendas/${s.id}">${es
                    ELSE (SELECT COALESCE(SUM(m.points),0)::int FROM point_movements m WHERE m.person_id = p.person_id AND m.store_id = $1) END AS saldo
        FROM purchases p LEFT JOIN people pe ON pe.id = p.person_id
        WHERE p.store_id = $1 AND p.status = 'credited'
+         AND COALESCE(p.person_id::text, p.buyer_email, p.buyer_dni) IS NOT NULL -- sin las de cuentas borradas
        GROUP BY p.person_id, COALESCE(pe.name, ''), COALESCE(pe.email, p.buyer_email), COALESCE(pe.dni, p.buyer_dni)
        ORDER BY gastado DESC LIMIT 200`, [s.id]);
     const { rows: ventas } = await pool.query(
@@ -461,7 +462,7 @@ ${socios.map((c) => `<tr><td>${c.person_id ? `<a class="fila" href="/admin/socio
 ${ventas.map((v) => `<tr><td>${fechaHora(v.created_at)}</td><td>${v.origin === 'online' ? 'Online' : 'Carga manual'}${v.platform_order_id ? `<div class="nota">Orden ${esc(v.platform_order_id)}</div>` : ''}</td>
 <td>${v.person_id ? `<a href="/admin/socios/${v.person_id}">${esc(v.persona || v.buyer_email || v.buyer_dni)}</a>` : esc(v.buyer_email || v.buyer_dni || '—')}</td>
 <td class="n">${pesos(v.amount)}</td><td class="n">${puntosVenta(v, v.brand_points)}</td><td class="n">${puntosVenta(v, v.zigeme_points)}</td>
-<td>${v.status === 'reversed' ? chip('Anulada', 'mal') : v.person_id ? chip('Acreditada', 'ok') : chip('Pendiente de registro', 'gris')}</td></tr>`).join('')
+<td>${v.status === 'reversed' ? chip('Anulada', 'mal') : v.person_id ? chip('Acreditada', 'ok') : v.buyer_email || v.buyer_dni ? chip('Pendiente de registro', 'gris') : chip('Sin datos', 'gris')}</td></tr>`).join('')
   || '<tr><td colspan="7">Todavía no hay ventas.</td></tr>'}
 </table></div></section>
 

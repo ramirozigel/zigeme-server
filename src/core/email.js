@@ -29,6 +29,20 @@ export function createMailer({ apiKey, from, fetchImpl = fetch }) {
         `Pediste cambiar tu clave de ZIGEME. Entrá a este link para elegir una nueva (vence en ${minutes} minutos y sirve una sola vez):\n\n${link}\n\nSi no lo pediste, ignorá este mensaje: tu clave sigue siendo la misma.`,
         resetHtml(link, minutes));
     },
+    // Borrar la cuenta: link para confirmarlo desde la web y aviso cuando ya se borró.
+    async sendBorrarCuenta(to, link, minutes) {
+      if (testMode) return { testLink: link };
+      return send(to, 'Confirmá si querés borrar tu cuenta ZIGEME',
+        `Pediste borrar tu cuenta ZIGEME. Entrá a este link para confirmarlo (vence en ${minutes} minutos):\n\n${link}\n\nSe borran tus datos y todos tus puntos, y no se puede deshacer. Si no lo pediste, ignorá este mensaje: tu cuenta sigue igual.`,
+        borrarHtml(link, minutes));
+    },
+    async sendCuentaBorrada(to, supportTo) {
+      const text = 'Borramos tu cuenta ZIGEME con tus datos y tus puntos. Los cupones que ya habías canjeado siguen sirviendo hasta que venzan.';
+      if (testMode) { console.warn('[cuenta] Aviso de cuenta borrada'); return {}; }
+      return send(to, 'Borramos tu cuenta ZIGEME', `${text}\n\nSi no lo pediste vos, escribinos a ${supportTo}.`,
+        shell(`<tr><td style="padding-top:18px;font-size:16px;line-height:1.5">${text}</td></tr>
+<tr><td style="padding-top:14px;font-size:14px;color:#74789a">Si no lo pediste vos, escribinos a ${escHtml(supportTo)}.</td></tr>`), supportTo);
+    },
     // Panel de administrador: código de entrada y link para crear la clave.
     // En modo prueba NO se muestran en pantalla: quedan solo en los registros del servidor.
     async sendAdminCode(to, code) {
@@ -134,6 +148,14 @@ function resetHtml(link, minutes) {
   return shell(`<tr><td style="padding-top:18px;font-size:16px">Pediste cambiar tu clave. Tocá el botón para elegir una nueva:</td></tr>
 <tr><td style="padding:22px 0" align="center"><a href="${l}" style="display:inline-block;background:#ffcf3f;color:#22264b;border-radius:12px;padding:14px 26px;font-size:16px;font-weight:800;text-decoration:none">Elegir clave nueva</a></td></tr>
 <tr><td style="font-size:14px;color:#74789a">El link vence en ${Number(minutes)} minutos y sirve una sola vez. Si no lo pediste, ignorá este mensaje: tu clave sigue siendo la misma.</td></tr>
+<tr><td style="padding-top:14px;font-size:12px;color:#9a9db5;word-break:break-all">Si el botón no funciona, copiá este link: ${l}</td></tr>`);
+}
+
+function borrarHtml(link, minutes) {
+  const l = escHtml(link);
+  return shell(`<tr><td style="padding-top:18px;font-size:16px">Pediste borrar tu cuenta. Tocá el botón para confirmarlo:</td></tr>
+<tr><td style="padding:22px 0" align="center"><a href="${l}" style="display:inline-block;background:#ffcf3f;color:#22264b;border-radius:12px;padding:14px 26px;font-size:16px;font-weight:800;text-decoration:none">Ver y confirmar</a></td></tr>
+<tr><td style="font-size:14px;color:#74789a">Se borran tus datos y todos tus puntos, y no se puede deshacer. El link vence en ${Number(minutes)} minutos. Si no lo pediste, ignorá este mensaje: tu cuenta sigue igual.</td></tr>
 <tr><td style="padding-top:14px;font-size:12px;color:#9a9db5;word-break:break-all">Si el botón no funciona, copiá este link: ${l}</td></tr>`);
 }
 

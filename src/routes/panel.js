@@ -55,7 +55,7 @@ export function panelRoutes({ pool, config }) {
 <table><tr><th>Fecha</th><th>Origen</th><th>Comprador</th><th>Monto</th><th>Puntos</th><th>Estado</th></tr>
 ${ventas.map((v) => `<tr><td>${new Date(v.created_at).toLocaleDateString('es-AR')}</td><td>${v.origin === 'online' ? 'Tienda online' : 'Carga manual'}</td>
 <td>${esc(v.buyer_email || v.buyer_dni || '—')}</td><td>${pesos(v.amount)}</td><td>${v.status === 'reversed' ? `<s>${v.brand_points}</s>` : v.brand_points}</td>
-<td>${v.status === 'reversed' ? 'Anulada' : v.person_id ? 'Acreditada' : 'Pendiente de registro'}</td></tr>`).join('') || '<tr><td colspan="6">Todavía no hay ventas.</td></tr>'}
+<td>${v.status === 'reversed' ? 'Anulada' : v.person_id ? 'Acreditada' : v.buyer_email || v.buyer_dni ? 'Pendiente de registro' : 'Sin datos'}</td></tr>`).join('') || '<tr><td colspan="6">Todavía no hay ventas.</td></tr>'}
 </table></section>
 
 <section><h2>Cargar una venta a mano</h2>
