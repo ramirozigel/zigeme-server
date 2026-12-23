@@ -1,6 +1,6 @@
 // Panel de administrador de ZIGEME (/admin). Solo para los emails cargados en ADMIN_EMAILS.
-// - Entrada en dos pasos: email + clave, y después un código de 6 números que llega por email.
-//   La clave se crea (o se cambia) con un link que llega por email: nadie la ve ni pasa por un chat.
+// - Entrada sin clave: email y un código de 6 números de un solo uso que llega por email
+//   (vence en 10 minutos, 5 intentos, hasta 5 códigos por hora). Solo los emails de ADMIN_EMAILS reciben código.
 // - Con ADMIN_HOST (ej. admin.zigeme.com.ar) el panel vive solo en esa dirección.
 // - Sesión de 8 horas guardada en la base (se puede cerrar), cookie HttpOnly y SameSite=Strict.
 // - Todo lo que hace el administrador queda en admin_audit.
@@ -8,7 +8,7 @@
 // entrar como la tienda (solo lectura), y ver socios y movimientos de puntos.
 import express from 'express';
 import crypto from 'node:crypto';
-import { sign, readCookie, hashPassword, checkPassword } from '../core/auth.js';
+import { sign, readCookie } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { enSegundoPlano } from '../core/background.js';
 import { baseUrlFor, crearLinkDeClave, RESET_TTL_MIN } from './password.js';
@@ -16,7 +16,6 @@ import { claimPendingPurchases } from '../core/ledger.js';
 import { adminCanjesRoutes } from './adminCanjes.js';
 import { logoHtml, faviconData } from '../core/marca.js';
 
-export const ADMIN_LINK_MIN = 15;
 const SESSION_HOURS = 8;
 const SOPORTE_TTL = 3600; // "Entrar como la tienda" dura 1 hora
 const COOKIE = 'zg_admin';
@@ -159,17 +158,14 @@ export function adminRoutes({ pool, config, mailer, log = console, adapterFor = 
     return fn(req, res);
   });
 
-  /* ---------- Entrada: email + clave, y después un código que llega por email ---------- */
-  const LOCK_FAILS = 8; // intentos fallidos en 15 minutos que bloquean ese email
+  /* ---------- Entrada: email y un código de un solo uso que llega por email ---------- */
+  // Solo los emails de ADMIN_EMAILS reciben código. A cualquier otro email la pantalla le responde
+  // exactamente lo mismo, para no revelar cuál es el válido.
+  const CODIGO_MIN = 10;      // vence en 10 minutos
+  const INTENTOS_CODIGO = 5;  // intentos por código
+  const CODIGOS_POR_HORA = 5; // códigos por email por hora
+  const LOCK_FAILS = 8;       // códigos mal puestos en 15 minutos que frenan los envíos a ese email
   const errorMsg = (t) => `<div class="error">${t}</div>`;
-  const okMsg = (t) => `<div class="ok-msg">${t}</div>`;
-  const linkBase = (req) => (adminHost() ? `https://${adminHost()}` : baseUrlFor(req, config));
-  // Links para clientes y comercios: siempre el dominio público (nunca la dirección del panel).
-  const publicBase = (req) => (adminHost() ? config.appUrl : baseUrlFor(req, config));
-  async function mandarLinkDeClave(req, kind, accountId, email) {
-    const link = await crearLinkDeClave(pool, kind, accountId, publicBase(req));
-    await mailer.sendReset(email, link, RESET_TTL_MIN);
-  }
 
   function loginPage(msg = '') {
     if (!admins().length) {
@@ -177,19 +173,23 @@ export function adminRoutes({ pool, config, mailer, log = console, adapterFor = 
 <p class="sub">Todavía no está configurado. Cargá la variable <b>ADMIN_EMAILS</b> en Vercel con tu email y volvé a publicar.</p></section></div>`);
     }
     return layout('Entrar', `<div class="login"><section><h1>Panel de administrador</h1>
-<p class="sub">Entrá con tu email y tu clave. Después te mandamos un código por email.</p>${msg}
+<p class="sub">Poné tu email y te mandamos un código para entrar. No hace falta clave.</p>${msg}
 <form method="post" action="/admin/entrar">
 <label>Email<input name="email" type="email" required autocomplete="username" autofocus></label>
-<label style="margin-top:10px">Clave<input name="password" type="password" required autocomplete="current-password"></label>
-<button>Seguir</button></form>
-<p class="nota" style="margin-top:16px"><a href="/admin/clave">Crear o cambiar mi clave</a></p></section></div>`);
+<button>Mandarme el código</button></form></section></div>`);
   }
   function codePage(msg = '') {
     return layout('Entrar', `<div class="login"><section><h1>Revisá tu email</h1>
-<p class="sub">Te mandamos un código de 6 números. Vence en 10 minutos.</p>${msg}
+<p class="sub">Si ese email puede entrar al panel, te mandamos un código de 6 números. Vence en ${CODIGO_MIN} minutos y sirve una sola vez. Si no lo ves, buscalo en Promociones.</p>${msg}
 <form method="post" action="/admin/codigo"><label>Código<input name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" required autocomplete="one-time-code" autofocus></label>
 <button class="sol">Entrar al panel</button></form>
-<p class="nota" style="margin-top:16px"><a href="/admin/entrar">Volver a empezar</a></p></section></div>`);
+<p class="nota" style="margin-top:16px"><a href="/admin/entrar">Pedir otro código</a></p></section></div>`);
+  }
+  // Links para clientes y comercios: siempre el dominio público (nunca la dirección del panel).
+  const publicBase = (req) => (adminHost() ? config.appUrl : baseUrlFor(req, config));
+  async function mandarLinkDeClave(req, kind, accountId, email) {
+    const link = await crearLinkDeClave(pool, kind, accountId, publicBase(req));
+    await mailer.sendReset(email, link, RESET_TTL_MIN);
   }
   const cookie = (name, value, maxAge) => `${name}=${value}; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 
@@ -198,110 +198,58 @@ export function adminRoutes({ pool, config, mailer, log = console, adapterFor = 
     res.send(loginPage());
   }));
 
-  // Paso 1: email y clave. Siempre el mismo mensaje de error (no revela qué emails son de administrador).
+  // Paso 1: email. El código queda atado a este navegador con una cookie temporal.
   r.post('/admin/entrar', wrap(async (req, res) => {
     const email = normalizarEmail(req.body.email);
-    const malo = () => res.status(401).send(loginPage(errorMsg('Email o clave incorrectos.')));
-    if (!email) return malo();
-    const { rows: [f] } = await pool.query(
-      `SELECT COUNT(*)::int AS n FROM admin_login_attempts WHERE email = $1 AND NOT ok AND created_at > now() - interval '15 minutes'`, [email]);
-    if (f.n >= LOCK_FAILS) return res.status(429).send(loginPage(errorMsg('Demasiados intentos. Esperá 15 minutos y probá de nuevo.')));
-    const { rows: [a] } = await pool.query(`SELECT password_hash FROM admin_accounts WHERE email = $1`, [email]);
-    const ok = esAdmin(email) && !!a && await checkPassword(String(req.body.password || ''), a.password_hash);
-    await pool.query(`INSERT INTO admin_login_attempts (email, ok, ip) VALUES ($1,$2,$3)`, [email, ok, req.ip || null]);
-    if (!ok) return malo();
-    // Paso 2: código de 6 números por email, atado a este navegador con una cookie temporal.
-    const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+    if (!email) return res.status(400).send(loginPage(errorMsg('Poné tu email.')));
     const pending = crypto.randomBytes(32).toString('base64url');
-    await pool.query(`UPDATE admin_codes SET used_at = now() WHERE email = $1 AND used_at IS NULL`, [email]);
-    await pool.query(
-      `INSERT INTO admin_codes (email, pending_hash, code_hash, expires_at) VALUES ($1,$2,$3, now() + interval '10 minutes')`,
-      [email, hash(pending), hash(code)]);
-    await mailer.sendAdminCode(email, code);
-    res.setHeader('Set-Cookie', cookie(PENDING, pending, 600));
+    res.setHeader('Set-Cookie', cookie(PENDING, pending, CODIGO_MIN * 60));
+    if (esAdmin(email)) {
+      const { rows: [k] } = await pool.query(
+        `SELECT (SELECT COUNT(*) FROM admin_codes WHERE email = $1 AND created_at > now() - interval '1 hour')::int AS enviados,
+                (SELECT COUNT(*) FROM admin_codes WHERE email = $1 AND created_at > now() - interval '1 minute')::int AS recientes,
+                (SELECT COUNT(*) FROM admin_login_attempts WHERE email = $1 AND NOT ok AND created_at > now() - interval '15 minutes')::int AS fallas`,
+        [email]);
+      if (k.enviados < CODIGOS_POR_HORA && !k.recientes && k.fallas < LOCK_FAILS) {
+        const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+        // Un código nuevo anula los anteriores.
+        await pool.query(`UPDATE admin_codes SET used_at = now() WHERE email = $1 AND used_at IS NULL`, [email]);
+        await pool.query(
+          `INSERT INTO admin_codes (email, pending_hash, code_hash, expires_at) VALUES ($1,$2,$3, now() + make_interval(mins => $4))`,
+          [email, hash(pending), hash(code), CODIGO_MIN]);
+        enSegundoPlano(mailer.sendAdminCode(email, code), log, 'No se pudo mandar el código del panel');
+      }
+    }
     res.send(codePage());
   }));
 
+  // Paso 2: el código.
   r.post('/admin/codigo', wrap(async (req, res) => {
     const pending = readCookie(req, PENDING);
     const code = String(req.body.code || '').replace(/\D/g, '');
     const { rows: [c] } = await pool.query(
       `UPDATE admin_codes SET attempts = attempts + 1
-       WHERE pending_hash = $1 AND used_at IS NULL AND expires_at > now() AND attempts < 5 RETURNING id, email, code_hash`,
-      [hash(pending || '')]);
-    if (!c) return res.status(400).send(loginPage(errorMsg('El código venció o se probó demasiadas veces. Entrá de nuevo.')));
+       WHERE pending_hash = $1 AND used_at IS NULL AND expires_at > now() AND attempts < $2 RETURNING id, email, code_hash`,
+      [hash(pending || ''), INTENTOS_CODIGO]);
+    if (!c) return res.status(400).send(loginPage(errorMsg('El código venció o se probó demasiadas veces. Pedí uno nuevo.')));
     const a = Buffer.from(hash(code)), b = Buffer.from(c.code_hash);
-    if (!(a.length === b.length && crypto.timingSafeEqual(a, b))) return res.status(401).send(codePage(errorMsg('Código incorrecto.')));
+    const ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+    await pool.query(`INSERT INTO admin_login_attempts (email, ok, ip) VALUES ($1,$2,$3)`, [c.email, ok, req.ip || null]);
+    if (!ok) return res.status(401).send(codePage(errorMsg('Código incorrecto.')));
     const { rowCount } = await pool.query(`UPDATE admin_codes SET used_at = now() WHERE id = $1 AND used_at IS NULL`, [c.id]);
-    if (!rowCount || !esAdmin(c.email)) return res.status(400).send(loginPage(errorMsg('Entrá de nuevo.')));
+    if (!rowCount || !esAdmin(c.email)) return res.status(400).send(loginPage(errorMsg('Pedí un código nuevo.')));
     const token = crypto.randomBytes(32).toString('base64url');
     await pool.query(
       `INSERT INTO admin_sessions (email, token_hash, expires_at) VALUES ($1,$2, now() + ($3 || ' hours')::interval)`,
       [c.email, hash(token), String(SESSION_HOURS)]);
     req.admin = c.email;
-    await audit(req, 'login');
+    await audit(req, 'login', { detail: { ip: req.ip || null } });
     res.setHeader('Set-Cookie', [cookie(COOKIE, token, SESSION_HOURS * 3600), cookie(PENDING, '', 0)]);
     res.redirect(303, '/admin');
   }));
 
-  // Crear o cambiar la clave: llega un link por email (solo a los emails de ADMIN_EMAILS).
-  r.get('/admin/clave', wrap(async (req, res) => {
-    const t = String(req.query.t || '');
-    if (!t) {
-      return res.send(layout('Entrar', `<div class="login"><section><h1>Crear o cambiar mi clave</h1>
-<p class="sub">Poné tu email de administrador y te mandamos un link para elegir la clave.</p>
-<form method="post" action="/admin/clave/pedir"><label>Email<input name="email" type="email" required autocomplete="username" autofocus></label>
-<button>Mandarme el link</button></form><p class="nota" style="margin-top:16px"><a href="/admin/entrar">Volver</a></p></section></div>`));
-    }
-    res.send(layout('Entrar', `<div class="login"><section><h1>Elegí tu clave</h1>
-<p class="sub">Mínimo 12 caracteres. Usá una que no uses en otro lado.</p>
-<form method="post" action="/admin/clave"><input type="hidden" name="t" value="${esc(t)}">
-<label>Clave nueva<input name="password" type="password" minlength="12" required autocomplete="new-password" autofocus></label>
-<label style="margin-top:10px">Repetila<input name="password2" type="password" minlength="12" required autocomplete="new-password"></label>
-<button class="sol">Guardar clave</button></form></section></div>`));
-  }));
-
-  r.post('/admin/clave/pedir', wrap(async (req, res) => {
-    const email = normalizarEmail(req.body.email);
-    const listo = okMsg(`Si ese email es de un administrador, te mandamos un link. Revisá tu correo: vence en ${ADMIN_LINK_MIN} minutos.`);
-    const volver = (m) => res.send(layout('Entrar', `<div class="login"><section><h1>Crear o cambiar mi clave</h1>${m}<p class="nota"><a href="/admin/entrar">Volver</a></p></section></div>`));
-    if (!esAdmin(email)) return volver(listo);
-    const { rows: [reciente] } = await pool.query(
-      `SELECT 1 FROM admin_login_links WHERE email = $1 AND created_at > now() - interval '1 minute'`, [email]);
-    if (reciente) return volver(listo);
-    const token = crypto.randomBytes(32).toString('base64url');
-    await pool.query(`UPDATE admin_login_links SET used_at = now() WHERE email = $1 AND used_at IS NULL`, [email]);
-    await pool.query(
-      `INSERT INTO admin_login_links (email, token_hash, expires_at) VALUES ($1,$2, now() + ($3 || ' minutes')::interval)`,
-      [email, hash(token), String(ADMIN_LINK_MIN)]);
-    enSegundoPlano(mailer.sendAdminPasswordLink(email, `${linkBase(req)}/admin/clave?t=${token}`, ADMIN_LINK_MIN), log, 'No se pudo mandar el link de clave del panel');
-    volver(listo);
-  }));
-
-  r.post('/admin/clave', wrap(async (req, res) => {
-    const pw = String(req.body.password || '');
-    const t = String(req.body.t || '');
-    const otraVez = (m) => res.status(400).send(layout('Entrar', `<div class="login"><section><h1>Elegí tu clave</h1>${errorMsg(m)}
-<form method="post" action="/admin/clave"><input type="hidden" name="t" value="${esc(t)}">
-<label>Clave nueva<input name="password" type="password" minlength="12" required autocomplete="new-password" autofocus></label>
-<label style="margin-top:10px">Repetila<input name="password2" type="password" minlength="12" required autocomplete="new-password"></label>
-<button class="sol">Guardar clave</button></form></section></div>`));
-    if (pw.length < 12) return otraVez('La clave tiene que tener al menos 12 caracteres.');
-    if (pw !== String(req.body.password2 || '')) return otraVez('Las dos claves no son iguales.');
-    const { rows: [l] } = await pool.query(
-      `UPDATE admin_login_links SET used_at = now()
-       WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING email`, [hash(t)]);
-    if (!l || !esAdmin(l.email)) return res.status(400).send(loginPage(errorMsg('El link venció o ya se usó. Pedí uno nuevo.')));
-    await pool.query(
-      `INSERT INTO admin_accounts (email, password_hash) VALUES ($1,$2)
-       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, updated_at = now()`,
-      [l.email, await hashPassword(pw)]);
-    // Cambiar la clave cierra todas las sesiones abiertas.
-    await pool.query(`UPDATE admin_sessions SET closed_at = now() WHERE email = $1 AND closed_at IS NULL`, [l.email]);
-    req.admin = l.email;
-    await audit(req, 'password');
-    res.send(loginPage(okMsg('Clave guardada. Ya podés entrar.')));
-  }));
+  // La entrada con clave ya no existe: los links viejos llevan a la entrada nueva.
+  r.get('/admin/clave', (req, res) => res.redirect(303, '/admin/entrar'));
 
   r.post('/admin/salir', wrap(async (req, res) => {
     const t = readCookie(req, COOKIE);

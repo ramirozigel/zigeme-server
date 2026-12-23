@@ -49,7 +49,7 @@ export function createMailer({ apiKey, from, fetchImpl = fetch }) {
     async sendAdminCode(to, code) {
       if (testMode) { console.warn(`[admin] Código de entrada para ${to}: ${code}`); return {}; }
       return send(to, `Código para entrar al panel de ZIGEME: ${code}`,
-        `Tu código para entrar al panel de administrador de ZIGEME es ${code}. Vence en 10 minutos.\n\nSi no fuiste vos, alguien sabe tu clave: cambiala desde "Crear o cambiar mi clave".`,
+        `Tu código para entrar al panel de administrador de ZIGEME es ${code}. Vence en 10 minutos.\n\nSirve una sola vez. Si no lo pediste vos, ignorá este mensaje: nadie puede entrar sin este código.`,
         adminCodeHtml(code));
     },
     // Aviso al email anterior cuando el administrador corrige el email de un socio.
@@ -60,12 +60,6 @@ export function createMailer({ apiKey, from, fetchImpl = fetch }) {
         `A pedido tuyo, cambiamos el email de tu cuenta ZIGEME a ${oculto}. Desde ahora entrá con ese email o con tu DNI.\n\nSi no lo pediste vos, respondé este mensaje.`,
         shell(`<tr><td style="padding-top:18px;font-size:16px">A pedido tuyo, cambiamos el email de tu cuenta ZIGEME a <b>${escHtml(oculto)}</b>.</td></tr>
 <tr><td style="padding-top:12px;font-size:14px;color:#74789a">Desde ahora entrá con ese email o con tu DNI. Si no lo pediste vos, respondé este mensaje.</td></tr>`));
-    },
-    async sendAdminPasswordLink(to, link, minutes) {
-      if (testMode) { console.warn(`[admin] Link de clave para ${to}: ${link}`); return {}; }
-      return send(to, 'Creá tu clave del panel de ZIGEME',
-        `Pediste crear o cambiar tu clave del panel de administrador de ZIGEME. Entrá a este link (vence en ${minutes} minutos y sirve una sola vez):\n\n${link}\n\nSi no fuiste vos, ignorá este mensaje.`,
-        adminLinkHtml(link, minutes));
     },
     // Botón de arrepentimiento: aviso a la casilla de soporte (responder le escribe a la persona)
     // y constancia con el código para la persona. En modo prueba quedan en los registros del servidor.
@@ -171,12 +165,6 @@ function adminCodeHtml(code) {
   const c = String(code).replace(/[^0-9]/g, '');
   return shell(`<tr><td style="padding-top:18px;font-size:16px">Tu código para entrar al <b>panel de administrador</b> es:</td></tr>
 <tr><td style="padding:18px 0"><div style="background:#22264b;color:#ffffff;border-radius:12px;padding:16px;text-align:center;font-size:32px;font-weight:800;letter-spacing:.3em;font-family:'Courier New',monospace">${c}</div></td></tr>
-<tr><td style="font-size:14px;color:#74789a">Vence en 10 minutos. Si no fuiste vos, alguien sabe tu clave: cambiala desde "Crear o cambiar mi clave".</td></tr>`);
+<tr><td style="font-size:14px;color:#74789a">Vence en 10 minutos. Sirve una sola vez. Si no lo pediste vos, ignorá este mensaje: nadie puede entrar sin este código.</td></tr>`);
 }
 
-function adminLinkHtml(link, minutes) {
-  const l = escHtml(link);
-  return shell(`<tr><td style="padding-top:18px;font-size:16px">Pediste crear o cambiar tu clave del <b>panel de administrador</b>:</td></tr>
-<tr><td style="padding:22px 0" align="center"><a href="${l}" style="display:inline-block;background:#22264b;color:#ffffff;border-radius:12px;padding:14px 26px;font-size:16px;font-weight:800;text-decoration:none">Elegir mi clave</a></td></tr>
-<tr><td style="font-size:14px;color:#74789a">El link vence en ${Number(minutes)} minutos y sirve una sola vez. Si no fuiste vos, ignorá este mensaje.</td></tr>`);
-}
