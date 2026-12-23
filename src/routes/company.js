@@ -5,12 +5,15 @@ import { hashPassword, checkPassword, sign, verify, readCookie } from '../core/a
 import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { recordSale, httpError, storeForAdapter } from '../core/ledger.js';
 import { htmlResumen, asuntoResumen } from '../core/emailResumen.js';
+import { AVISOS, MAX_TEXTO, avisosDeTienda, validarTexto } from '../core/avisos.js';
+import { enSegundoPlano } from '../core/background.js';
+import { tx } from '../db.js';
 import { NIVELES, programaNiveles, validarNiveles, nivelPorGasto } from '../core/niveles.js';
 
 const TOKEN_TTL = 7 * 86400;
 const MAX_LOGO = 300 * 1024; // data URL
 
-export function companyRoutes({ pool, config, adapterFor = () => null }) {
+export function companyRoutes({ pool, config, adapterFor = () => null, avisos, log = console }) {
   const r = express.Router();
   r.use(express.json({ limit: '1mb' }));
 
@@ -240,7 +243,10 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
       `INSERT INTO stamp_programs (store_id, active, min_amount, stamps_needed, reward_title, reward_type, reward_value, valid_days, updated_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
        ON CONFLICT (store_id) DO UPDATE SET active=$2, min_amount=$3, stamps_needed=$4, reward_title=$5, reward_type=$6,
-         reward_value=$7, valid_days=$8, updated_at=now()`,
+         reward_value=$7, valid_days=$8, updated_at=now(),
+         -- Al volver a activarla se avisa como novedad, salvo que se haya avisado hace menos de 30 días.
+         announced_at = CASE WHEN $2 AND NOT stamp_programs.active AND stamp_programs.announced_at < now() - interval '30 days'
+                             THEN NULL ELSE stamp_programs.announced_at END`,
       [s.id, !!active, min, n, String(title).trim().slice(0, 80), type, type === 'shipping' ? null : v, dias]);
     res.json({ ok: true });
   }));
@@ -327,6 +333,41 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
     if (!(monto > 0)) throw httpError(400, 'Poné el monto');
     const r2 = await recordSale(pool, s, { origin: 'manual', email, dni, total: monto, currency: 'ARS' });
     res.status(201).json({ pendiente: !!r2.pending });
+    if (avisos && r2.purchase) enSegundoPlano(avisos.porCompra(r2.purchase), log, 'No se pudo avisar la compra');
+  }));
+
+  // Notificaciones al celular de los clientes: la tienda prende, apaga o cambia el texto de cada una.
+  r.get('/stores/:id/notifications', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const config = await avisosDeTienda(pool, s.id);
+    const { rows: [k] } = await pool.query(
+      `SELECT COUNT(DISTINCT p.person_id)::int AS total,
+              COUNT(DISTINCT p.person_id) FILTER (WHERE COALESCE(n.promos, false))::int AS promos
+       FROM purchases p JOIN push_devices d ON d.person_id = p.person_id LEFT JOIN person_notifications n ON n.person_id = p.person_id
+       WHERE p.store_id = $1 AND p.status = 'credited'
+         AND NOT EXISTS (SELECT 1 FROM person_store_mutes m WHERE m.person_id = p.person_id AND m.store_id = $1)`, [s.id]);
+    res.json({ maxTexto: MAX_TEXTO, clientes: k,
+      avisos: Object.entries(AVISOS).map(([kind, a]) => ({ kind, nombre: a.nombre, cuando: a.cuando, textoZigeme: a.texto, variables: a.variables,
+        active: config[kind].active, texto: config[kind].body || a.texto })) });
+  }));
+
+  r.post('/stores/:id/notifications', wrap(async (req, res) => {
+    const s = await ownStore(req);
+    const lista = Array.isArray(req.body.avisos) ? req.body.avisos : [];
+    if (!lista.length) throw httpError(400, 'Faltan los avisos');
+    const filas = lista.map(({ kind, active, texto }) => {
+      if (!Object.hasOwn(AVISOS, kind)) throw httpError(400, 'Aviso inexistente');
+      const { body, error } = validarTexto(kind, texto);
+      if (error) throw httpError(400, error);
+      return [s.id, kind, !!active, body];
+    });
+    await tx(pool, async (c) => {
+      for (const f of filas) {
+        await c.query(`INSERT INTO store_notifications (store_id, kind, active, body) VALUES ($1,$2,$3,$4)
+          ON CONFLICT (store_id, kind) DO UPDATE SET active = $3, body = $4`, f);
+      }
+    });
+    res.json({ ok: true });
   }));
 
   // Logo, color de la tarjeta y cupón de bienvenida.
