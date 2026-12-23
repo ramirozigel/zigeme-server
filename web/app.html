@@ -587,6 +587,12 @@ function couponsTable(list) {
   if (!list.length) return '<p class="muted small">Todavía no tenés cupones.</p>';
   return `<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Beneficio</th><th>Vence</th></tr></thead><tbody>${list.map(k => `<tr><td><button class="code" style="border:0;cursor:pointer" data-act="copy" data-v="${esc(k.code)}" title="Copiar">${esc(k.code)}</button></td><td>${esc(k.title)}<br><span class="small muted">${esc(k.storeName)}</span></td><td class="mono">${fdate(k.endDate)}</td></tr>`).join('')}</tbody></table></div><p class="small muted">Tocá el código para copiarlo. Cada cupón vale una sola vez. ¿Te arrepentiste de un canje? Tenés 10 días: <a class="lnk" href="/arrepentimiento" target="_blank">botón de arrepentimiento</a>.</p>`;
 }
+// Puntos de una venta en el panel. Si se anuló, van tachados: ya no los tiene el cliente.
+function salePoints(v) {
+  const manual = v.origin === 'manual';
+  if (v.status === 'reversed') return `<s class="muted">+${nf(v.puntosTienda)} tienda${manual ? '' : ` · +${nf(v.puntosZigeme)} ZIGEME`}</s> <span class="minus">${v.registrado ? 'descontados' : 'no se acreditan'}</span>`;
+  return `<span class="plus">+${nf(v.puntosTienda)} tienda</span> · ${manual ? '<span class="muted">sin puntos ZIGEME</span>' : `<span class="plus">+${nf(v.puntosZigeme)} ZIGEME</span>`}`;
+}
 function activityTable(list) {
   if (!list.length) return '<p class="muted small">Todavía no hay movimientos.</p>';
   return `<div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Puntos</th></tr></thead><tbody>${list.map(m => `<tr><td class="mono">${fdate(m.date)}</td><td>${reasonLabel(m)}${m.amount ? ` · ${ars(m.amount)}` : ''}${m.storeId === null ? '<br><span class="small muted">Puntos ZIGEME</span>' : ''}</td><td class="num ${m.points >= 0 ? 'plus' : 'minus'}">${m.points > 0 ? '+' : ''}${nf(m.points)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -841,7 +847,7 @@ function sResumen(st) {
       <div style="display:grid;gap:2px;min-width:0">
         <div style="display:flex;justify-content:space-between;gap:8px"><b style="overflow:hidden;text-overflow:ellipsis">${esc(v.cliente || '–')}</b><b>${ars(v.amount)}</b></div>
         <span class="small muted">${v.origin === 'manual' ? 'Carga manual' : 'Tienda Nube'} · ${fdate(v.date)} · ${v.status === 'reversed' ? 'Anulada' : v.registrado ? 'Acreditada' : 'Pendiente de registro'}</span>
-        <span class="small"><span class="plus">+${nf(v.puntosTienda)} tienda</span> · ${v.origin === 'manual' ? '<span class="muted">sin puntos ZIGEME</span>' : `<span class="plus">+${nf(v.puntosZigeme)} ZIGEME</span>`}</span>
+        <span class="small">${salePoints(v)}</span>
       </div></div>`).join('') || '<p class="small muted" style="padding:14px">Todavía no entraron ventas.</p>'}</div>
   </div>
   ${C.tiendas.length > 1 ? `<div class="card"><h3>Todas tus tiendas</h3><div class="list">${C.tiendas.map(t => `<button class="li" data-act="pickStore" data-v="${t.id}" style="padding:10px 12px">${av(t)}<div><b>${esc(t.name || 'Tienda')}</b><span class="s">${esc(host(t.url))}</span></div><strong>${t.id === ui.storeId ? '✓' : ''}</strong></button>`).join('')}</div></div>` : ''}`;

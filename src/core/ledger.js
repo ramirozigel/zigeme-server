@@ -94,6 +94,14 @@ export async function recordSale(pool, store, sale) {
   });
 }
 
+// ¿Esa orden tiene una venta registrada que todavía no se anuló?
+export async function hasCreditedSale(pool, store, orderId) {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM purchases WHERE store_id = $1 AND platform_order_id = $2 AND status = 'credited'`,
+    [store.id, String(orderId)]);
+  return rows.length > 0;
+}
+
 // Venta cancelada o reembolsada: se descuentan los puntos que había dado.
 export async function reverseSale(pool, store, orderId) {
   return tx(pool, async (client) => {

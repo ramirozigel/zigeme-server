@@ -11,8 +11,11 @@ export const PLATFORM = 'tiendanube';
 // read_products: para que la tienda elija del catálogo el producto que regala como premio.
 export const SCOPES = ['read_orders', 'read_customers', 'write_coupons', 'read_products'];
 
-// Eventos que registramos al instalar.
-export const WEBHOOK_EVENTS = ['order/paid', 'order/cancelled', 'app/uninstalled'];
+// Eventos que registramos al instalar (y cada vez que el comercio abre ZIGEME desde Tienda Nube).
+// Tienda Nube no tiene un evento de reembolso: order/voided y order/updated avisan que la orden cambió
+// y ahí se mira si el pago quedó devuelto.
+export const REFUND_EVENTS = ['order/voided', 'order/updated'];
+export const WEBHOOK_EVENTS = ['order/paid', 'order/cancelled', ...REFUND_EVENTS, 'app/uninstalled'];
 // Cobro por Tienda Nube: estado de la suscripción y suspensión de la app por falta de pago.
 // Si Tienda Nube todavía no habilitó el cobro para la app, el alta puede fallar: no frena la instalación.
 export const BILLING_EVENTS = ['app_subscription/updated', 'app/suspended', 'app/resumed'];
