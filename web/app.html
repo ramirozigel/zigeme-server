@@ -26,19 +26,20 @@
   --f-mono: "Rubik", system-ui, sans-serif;
   --f-code: "JetBrains Mono", ui-monospace, Menlo, monospace;
   --r: 18px; --frame: #15172e;
+  --cta-ya: #4a5bc4; --cta-desp: #e0553a; --cta-sin: #d5d7e2;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #12142b; --surface: #1b1e3d; --sunk: #161936; --ink: #f4f3ee; --muted: #a3a6c4; --line: #2b2f55;
   --sun: #ffcf3f; --sun-soft: #2f2c3a; --sun-ink: #22264b;
   --accent: #ffcf3f; --accent-ink: #22264b; --accent-soft: #2f2f50;
   --pop: #ff8a6b; --pop-soft: #3a2236; --pop-ink: #ffb4a0;
-  --ok: #5fd08f; --warn: #f2b056; --bad: #ff7a7a; --frame: #34396a; color-scheme: dark } }
+  --ok: #5fd08f; --warn: #f2b056; --bad: #ff7a7a; --frame: #34396a; --cta-ya: #7f8ff0; --cta-desp: #e0664a; --cta-sin: #4a4f7c; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #12142b; --surface: #1b1e3d; --sunk: #161936; --ink: #f4f3ee; --muted: #a3a6c4; --line: #2b2f55;
   --sun: #ffcf3f; --sun-soft: #2f2c3a; --sun-ink: #22264b;
   --accent: #ffcf3f; --accent-ink: #22264b; --accent-soft: #2f2f50;
   --pop: #ff8a6b; --pop-soft: #3a2236; --pop-ink: #ffb4a0;
-  --ok: #5fd08f; --warn: #f2b056; --bad: #ff7a7a; --frame: #34396a; color-scheme: dark }
+  --ok: #5fd08f; --warn: #f2b056; --bad: #ff7a7a; --frame: #34396a; --cta-ya: #7f8ff0; --cta-desp: #e0664a; --cta-sin: #4a4f7c; color-scheme: dark }
 
 * { box-sizing: border-box }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5 }
@@ -149,6 +150,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .auth-intro h1 { font-size: clamp(2rem, 5vw, 2.8rem); font-weight: 800 }
 .auth-intro .eyebrow, .auth-intro p.muted, .auth-intro ul { color: rgb(34 38 75 / 0.75) }
 .auth-intro ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--muted) }
+/* Compras de clientes con cuenta: barra partida en tres */
+.cta-n { font-size: 2.2rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1 }
+.cta-bar { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden } .cta-bar i { min-width: 3px; flex-basis: 0 }
+.cta-ley { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 0.88rem } .cta-ley li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center } .cta-ley i { width: 10px; height: 10px; border-radius: 3px }
+.cta-ya { background: var(--cta-ya) } .cta-desp { background: var(--cta-desp) } .cta-sin { background: var(--cta-sin) }
 .tabs { display: flex; gap: 4px; background: var(--sunk); border-radius: 99px; padding: 4px }
 .tabs button { flex: 1; border: 0; background: transparent; padding: 9px; border-radius: 99px; font-weight: 500; color: var(--muted) }
 .tabs button.on { background: var(--accent); color: var(--accent-ink); font-weight: 700 }
@@ -945,6 +951,18 @@ function sellerTop() {
   const st = curStore();
   return `<header class="appbar" style="flex-wrap:wrap">${zMark(30)}${C.tiendas.length ? `<select data-change="store" aria-label="Tienda" style="flex:1;font-weight:700">${C.tiendas.map(t => `<option value="${t.id}" ${t.id === ui.storeId ? 'selected' : ''}>${esc(t.name || 'Tienda')} · Tienda Nube${t.status === 'suspended' ? ' (suspendida)' : t.status !== 'active' ? ' (desinstalada)' : ''}</option>`).join('')}</select>` : '<h2>Tu empresa</h2>'}<button class="avatar" data-act="sview" data-v="tienda" aria-label="Tu tienda y cuenta">${st ? esc((st.name || 'T')[0]) : 'E'}</button></header>`;
 }
+// Del 100% de las compras, cuántas son de clientes con cuenta ZIGEME (este mes o desde que instaló).
+function cuentasCard(c) {
+  const per = ui.cper || 'mes', d = c[per];
+  const filas = [['ya', 'Ya tenían cuenta al comprar', d.yaTenian, d.pct.yaTenian], ['desp', 'Compraron y después crearon la cuenta', d.despues, d.pct.despues], ['sin', 'Todavía sin cuenta', d.sinCuenta, d.pct.sinCuenta]];
+  return `<div class="card"><h3>Compras de clientes con cuenta ZIGEME</h3>
+  <div class="tabs" role="radiogroup" aria-label="Período">${[['mes', 'Este mes'], ['total', 'Desde el inicio']].map(([k, l]) => `<button role="radio" aria-checked="${per === k}" class="${per === k ? 'on' : ''}" data-act="cper" data-v="${k}">${l}</button>`).join('')}</div>
+  ${d.compras ? `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><b class="cta-n">${d.pct.conCuenta}%</b><span class="small muted">${nf(d.conCuenta)} de ${nf(d.compras)} ${d.compras === 1 ? 'compra' : 'compras'}${per === 'total' ? ` desde el ${fdate(c.desde)}` : ''}</span></div>
+  <div class="cta-bar" aria-hidden="true">${filas.filter(f => f[2]).map(f => `<i class="cta-${f[0]}" style="flex-grow:${f[2]}" title="${f[1]}: ${nf(f[2])} (${f[3]}%)"></i>`).join('')}</div>
+  <ul class="cta-ley">${filas.map(f => `<li><i class="cta-${f[0]}"></i><span>${f[1]}</span><b>${nf(f[2])} · ${f[3]}%</b></li>`).join('')}</ul>
+  <p class="small muted">En personas: ${nf(d.personasConCuenta)} de ${nf(d.personas)} compradores tienen cuenta. Cuenta ventas online y cargadas a mano, sin las anuladas.${d.sinDatos ? ` Hay ${nf(d.sinDatos)} sin datos del comprador: ${d.sinDatos === 1 ? 'cuenta' : 'cuentan'} como sin cuenta.` : ''}</p>` : `<p class="small muted">${per === 'mes' ? 'Todavía no hay compras este mes.' : 'Todavía no entraron compras.'}</p>`}
+  </div>`;
+}
 function sResumen(st) {
   const k = SD.summary.indicadores, d = SD.summary.dashboard, a = d.actual, b = d.anterior, rc = d.recompra;
   const cada = cadaTxt(rc.diasRecompra);
@@ -962,6 +980,7 @@ function sResumen(st) {
     <div class="kpi"><span>Cupones usados</span><b>${nf(a.cuponesUsados)}</b><span class="d muted">${nf(d.cupones.usados)} de ${nf(d.cupones.emitidos)} desde el inicio</span></div>
     <div class="kpi"><span>Puntos sin canjear</span><b>${nf(k.puntosCirculacion)}</b><span class="d muted">${nf(k.clientes)} clientes en total</span></div>
   </div>
+  ${cuentasCard(d.cuentas)}
   <div class="card"><h3>Ventas con ZIGEME por semana</h3>${barChart('ch-ventas', d.semanas, 'ventas', ars)}</div>
   <div class="card"><h3>Puntos otorgados por semana</h3>${barChart('ch-pts', d.semanas, 'otorgados', v => nf(v) + ' pts')}</div>
   ${top.length ? `<div class="card"><div class="head"><h3>Clientes más fieles</h3><button class="btn sm ghost" data-act="sview" data-v="clientes">Ver todos</button></div><div class="list">${top.map((c, i) => `<div class="li" style="padding:10px 12px"><span class="mono-av" style="background:var(--sunk);color:var(--ink)">${['🥇', '🥈', '🥉'][i]}</span><div><b>${esc(c.name || c.email || '–')}</b><span class="s">${c.compras} ${c.compras === 1 ? 'compra' : 'compras'}${cadaTxt(c.diasRecompra) ? ' · compra ' + cadaTxt(c.diasRecompra) : ''}</span></div><strong>${nf(c.acumulados)} pts</strong></div>`).join('')}</div></div>` : ''}
@@ -1280,6 +1299,7 @@ const acts = {
     if (d) modal(`<span class="eyebrow">Asunto</span><h3>${esc(d.asunto)}</h3><iframe title="Ejemplo del email" sandbox srcdoc="${esc(d.html)}" style="width:100%;height:70vh;border:1px solid var(--line);border-radius:12px;background:#f7f7fb"></iframe><div class="acts"><button class="btn pri" data-act="closeModal">Cerrar</button></div>`);
   },
   role(v) { ui.role = v; if (ui.authTab !== 'forgot') ui.authTab = 'login'; ui.err = ''; render() },
+  cper(v) { ui.cper = v; render() },
   sview(v) { ui.sview = v; render(); toTop() },
   csort(v) { ui.csort = v; render() },
   pickStore(v) { switchStore(Number(v)) },
