@@ -314,3 +314,10 @@ CREATE TABLE IF NOT EXISTS email_opt_outs (
   email       TEXT PRIMARY KEY,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- v13: borrar la cuenta (App Store y Google Play lo exigen). Compras, puntos y canjes quedan sin persona.
+ALTER TABLE people ADD COLUMN IF NOT EXISTS delete_link_at TIMESTAMPTZ; -- último link de borrado mandado
+ALTER TABLE point_movements ALTER COLUMN person_id DROP NOT NULL;
+ALTER TABLE redemptions ALTER COLUMN person_id DROP NOT NULL;
+ALTER TABLE welcome_coupons ALTER COLUMN person_id DROP NOT NULL;
+ALTER TABLE stamp_cards ALTER COLUMN person_id DROP NOT NULL;

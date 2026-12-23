@@ -46,6 +46,8 @@ export function soporteRoutes({ pool, config, mailer, log }) {
 <h2>¿Te arrepentiste de un canje?</h2>
 <p>Tenés ${DIAS_ARREPENTIMIENTO} días corridos desde el canje para pedir que lo anulemos. Si el cupón no se usó, lo anulamos y te devolvemos los puntos.</p>
 <a class="btn" href="/arrepentimiento">Botón de arrepentimiento</a>
+<h2>¿Querés borrar tu cuenta?</h2>
+<p>Podés hacerlo desde la app, en Cuenta → Borrar mi cuenta, o desde <a href="/borrar-cuenta">esta página</a>.</p>
 <h2>¿Tenés una tienda adherida?</h2>
 <p>Escribinos al mismo email desde la cuenta con la que instalaste ZIGEME y contanos el nombre de tu tienda.</p>
 <h2>Preguntas rápidas</h2>

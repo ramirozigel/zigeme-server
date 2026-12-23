@@ -40,7 +40,7 @@ export function legalRoutes() {
 <h2>Con quién los compartimos</h2>
 <p>Cada tienda adherida ve las compras que hiciste en ella y los puntos y cupones de esa tienda. No vendemos tus datos ni los compartimos con otras tiendas. Usamos proveedores para alojar el servicio y enviar emails, que solo los tratan para prestarnos ese servicio.</p>
 <h2>Cuánto tiempo los guardamos</h2>
-<p>Mientras tengas tu cuenta. Si la borrás, eliminamos tus datos personales, salvo lo que la ley nos obligue a conservar. Si una tienda deja de usar ZIGEME o te pide borrar tus datos, eliminamos los datos de compra que recibimos de ella.</p>
+<p>Mientras tengas tu cuenta. La podés borrar cuando quieras desde la app, en Cuenta → Borrar mi cuenta, o desde <a href="/borrar-cuenta">esta página</a>. En ese momento eliminamos tu nombre, DNI, email, fecha de nacimiento, clave y puntos. Las compras y los canjes quedan sin ningún dato tuyo. Conservamos los pedidos de arrepentimiento que hayas hecho, como constancia, y tu email en la lista de bajas si pediste no recibir los resúmenes. Si una tienda deja de usar ZIGEME o te pide borrar tus datos, eliminamos los datos de compra que recibimos de ella.</p>
 <h2>Tus derechos</h2>
 <p>Podés pedir acceder, corregir o borrar tus datos escribiendo a <a href="mailto:${contacto()}">${contacto()}</a>. Te respondemos dentro de los plazos de la Ley 25.326 de Protección de Datos Personales. La Agencia de Acceso a la Información Pública, órgano de control de la Ley 25.326, atiende las denuncias y reclamos por incumplimiento de las normas de protección de datos personales.</p>`)));
 
@@ -60,7 +60,7 @@ export function legalRoutes() {
 <h2>Arrepentimiento de un canje</h2>
 <p>Tenés 10 días corridos desde el canje para pedir que lo anulemos, desde el <a href="/arrepentimiento">botón de arrepentimiento</a>, sin entrar a tu cuenta. Te damos un código de seguimiento en el momento y por email. Si el cupón no se usó, lo anulamos y te devolvemos los puntos. Para devolver un producto comprado en una tienda adherida, usá el botón de arrepentimiento de esa tienda.</p>
 <h2>Cambios y baja</h2>
-<p>Podemos cambiar estas condiciones avisándote antes. Podés darte de baja cuando quieras escribiendo a <a href="mailto:${contacto()}">${contacto()}</a>. Si una tienda deja ZIGEME, sus puntos y premios dejan de estar disponibles.</p>${responsable()}
+<p>Podemos cambiar estas condiciones avisándote antes. Podés borrar tu cuenta cuando quieras desde la app o desde <a href="/borrar-cuenta">esta página</a>. Al borrarla perdés tus puntos. Si una tienda deja ZIGEME, sus puntos y premios dejan de estar disponibles.</p>${responsable()}
 <p>¿Tenés una tienda? Mirá los <a href="/terminos-comercios">términos para comercios</a>.</p>`)));
 
   r.get('/terminos-comercios', (req, res) => res.send(page('Términos para comercios', `

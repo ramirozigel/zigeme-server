@@ -101,24 +101,24 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
          (SELECT COUNT(*) FROM redemptions WHERE store_id = $1 AND status = 'issued')::int AS canjes,
          (SELECT COALESCE(SUM(amount),0) FROM purchases WHERE store_id = $1 AND status = 'credited')::float AS ventas`, [s.id]);
     const { rows: ventas } = await pool.query(
-      `SELECT p.id, p.created_at AS date, p.origin, COALESCE(pe.name, p.buyer_email, p.buyer_dni) AS cliente,
+      `SELECT p.id, p.created_at AS date, p.origin, COALESCE(pe.name, p.buyer_email, p.buyer_dni) AS cliente, (p.person_id IS NULL AND p.buyer_email IS NULL AND p.buyer_dni IS NULL) AS "sinDatos",
               p.amount::float AS amount, p.brand_points AS "puntosTienda", p.zigeme_points AS "puntosZigeme",
               p.status, p.person_id IS NOT NULL AS registrado
        FROM purchases p LEFT JOIN people pe ON pe.id = p.person_id
        WHERE p.store_id = $1 ORDER BY p.id DESC LIMIT 20`, [s.id]);
     const { rows: cupones } = await pool.query(
-      `SELECT r.coupon_code AS code, w.title, COALESCE(pe.name, pe.email) AS cliente, r.created_at AS date, 'canje' AS kind, r.used_at AS "usedAt"
-       FROM redemptions r JOIN rewards w ON w.id = r.reward_id JOIN people pe ON pe.id = r.person_id
+      `SELECT r.coupon_code AS code, w.title, COALESCE(pe.name, pe.email, 'Cuenta borrada') AS cliente, r.created_at AS date, 'canje' AS kind, r.used_at AS "usedAt"
+       FROM redemptions r JOIN rewards w ON w.id = r.reward_id LEFT JOIN people pe ON pe.id = r.person_id
        WHERE r.store_id = $1 AND r.status = 'issued'
        UNION ALL
-       SELECT c.coupon_code, c.pct::int || '% de bienvenida', COALESCE(pe.name, pe.email), c.created_at, 'bienvenida', c.used_at
-       FROM welcome_coupons c JOIN people pe ON pe.id = c.person_id WHERE c.store_id = $1
+       SELECT c.coupon_code, c.pct::int || '% de bienvenida', COALESCE(pe.name, pe.email, 'Cuenta borrada'), c.created_at, 'bienvenida', c.used_at
+       FROM welcome_coupons c LEFT JOIN people pe ON pe.id = c.person_id WHERE c.store_id = $1
        ORDER BY date DESC LIMIT 50`, [s.id]);
     // Dashboard: últimos 30 días contra los 30 anteriores.
     const { rows: periodos } = await pool.query(
       `WITH b AS (SELECT COALESCE(person_id::text, buyer_email, buyer_dni) AS quien, created_at, amount, brand_points
                   FROM purchases WHERE store_id = $1 AND status = 'credited'),
-            primeras AS (SELECT quien, MIN(created_at) AS primera FROM b GROUP BY quien),
+            primeras AS (SELECT quien, MIN(created_at) AS primera FROM b WHERE quien IS NOT NULL GROUP BY quien),
             p AS (SELECT 0 AS n, now() - interval '30 days' AS desde, now() AS hasta
                   UNION ALL SELECT 1, now() - interval '60 days', now() - interval '30 days')
        SELECT p.n,
@@ -135,7 +135,7 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
     const { rows: [rec] } = await pool.query(
       `WITH b AS (SELECT COALESCE(person_id::text, buyer_email, buyer_dni) AS quien, created_at
                   FROM purchases WHERE store_id = $1 AND status = 'credited'),
-            g AS (SELECT quien, created_at - LAG(created_at) OVER (PARTITION BY quien ORDER BY created_at) AS gap FROM b)
+            g AS (SELECT quien, created_at - LAG(created_at) OVER (PARTITION BY quien ORDER BY created_at) AS gap FROM b WHERE quien IS NOT NULL)
        SELECT ROUND(AVG(EXTRACT(EPOCH FROM gap) / 86400)::numeric, 1)::float AS "diasRecompra",
               COUNT(DISTINCT quien) FILTER (WHERE gap IS NOT NULL)::int AS "volvieron",
               COUNT(DISTINCT quien)::int AS "total"
@@ -178,6 +178,7 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
                    ELSE (SELECT COALESCE(SUM(m.points),0)::int FROM point_movements m WHERE m.person_id = p.person_id AND m.store_id = $1) END AS saldo
        FROM purchases p LEFT JOIN people pe ON pe.id = p.person_id
        WHERE p.store_id = $1 AND p.status = 'credited'
+         AND COALESCE(p.person_id::text, p.buyer_email, p.buyer_dni) IS NOT NULL -- sin las de cuentas borradas
        GROUP BY p.person_id, COALESCE(pe.email, p.buyer_email), COALESCE(pe.dni, p.buyer_dni), pe.name, pe.birth_date
        ORDER BY acumulados DESC LIMIT 500`, [s.id, prog?.months || 12]);
     const conNivel = prog?.active;
@@ -192,6 +193,7 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
     const { rows } = await pool.query(
       `SELECT SUM(amount)::float AS gastado FROM purchases
        WHERE store_id = $1 AND status = 'credited' AND created_at >= now() - make_interval(months => $2)
+         AND COALESCE(person_id::text, buyer_email, buyer_dni) IS NOT NULL
        GROUP BY COALESCE(person_id::text, buyer_email, buyer_dni)`, [s.id, meses]);
     const cuantos = Object.fromEntries(NIVELES.map((n) => [n.key, 0]));
     if (prog) for (const c of rows) { const n = nivelPorGasto(c.gastado, prog).nivel; if (n) cuantos[n]++; }
