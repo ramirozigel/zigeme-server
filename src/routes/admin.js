@@ -175,7 +175,7 @@ export function adminRoutes({ pool, config, mailer, log = console, adapterFor = 
     return layout('Entrar', `<div class="login"><section><h1>Panel de administrador</h1>
 <p class="sub">Poné tu email y te mandamos un código para entrar. No hace falta clave.</p>${msg}
 <form method="post" action="/admin/entrar">
-<label>Email<input name="email" type="email" required autocomplete="username" autofocus></label>
+<label>Email<input name="email" type="email" required autocomplete="email" autofocus></label>
 <button>Mandarme el código</button></form></section></div>`);
   }
   function codePage(msg = '') {
@@ -210,7 +210,14 @@ export function adminRoutes({ pool, config, mailer, log = console, adapterFor = 
                 (SELECT COUNT(*) FROM admin_codes WHERE email = $1 AND created_at > now() - interval '1 minute')::int AS recientes,
                 (SELECT COUNT(*) FROM admin_login_attempts WHERE email = $1 AND NOT ok AND created_at > now() - interval '15 minutes')::int AS fallas`,
         [email]);
-      if (k.enviados < CODIGOS_POR_HORA && !k.recientes && k.fallas < LOCK_FAILS) {
+      if (k.recientes) {
+        // Ya se mandó un código hace menos de un minuto (por ejemplo, tocó el botón dos veces):
+        // no se manda otro, pero ese código pasa a servir en este navegador.
+        await pool.query(
+          `UPDATE admin_codes SET pending_hash = $2
+           WHERE id = (SELECT id FROM admin_codes WHERE email = $1 AND used_at IS NULL AND expires_at > now() ORDER BY id DESC LIMIT 1)`,
+          [email, hash(pending)]);
+      } else if (k.enviados < CODIGOS_POR_HORA && k.fallas < LOCK_FAILS) {
         const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
         // Un código nuevo anula los anteriores.
         await pool.query(`UPDATE admin_codes SET used_at = now() WHERE email = $1 AND used_at IS NULL`, [email]);

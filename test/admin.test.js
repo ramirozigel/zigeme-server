@@ -64,6 +64,10 @@ test('panel de administrador: entrada, tiendas, suspensión, soporte y socios', 
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(enviados.length, 1);
     const { code } = enviados.at(-1);
+    // Tocó "Mandarme el código" dos veces: no llega otro, y el que llegó sirve igual en este navegador.
+    await post('/admin/entrar', { email: 'rami@zigeme.test' });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(enviados.length, 1);
     assert.match(code, /^\d{6}$/);
     assert.equal((await post('/admin/codigo', { code: code === '000000' ? '111111' : '000000' })).status, 401);
     // Sin la cookie del paso 1 (otro navegador) el código no sirve.
