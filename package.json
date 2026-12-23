@@ -17,6 +17,7 @@
     "@vercel/functions": "^3.12.1",
     "express": "^4.21.2",
     "pg": "^8.13.1",
-    "undici": "^7.30.5"
+    "undici": "^7.30.5",
+    "web-push": "^4.0.0"
   }
 }

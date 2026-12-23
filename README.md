@@ -74,3 +74,9 @@ Tienda Nube exige registrar las IPs desde donde el servidor llama a su API (Port
 3. Registrar en el portal las 2 IPs que muestra el proveedor. Recién después, activar el bloqueo.
 
 Sin la variable, las llamadas salen directo (sirve en tu compu y en las pruebas).
+
+## Notificaciones al celular
+- `src/core/avisos.js` decide qué se avisa y a quién; `src/core/push.js` lo manda (Web Push). Las apps de App Store y Google Play se suman como otro canal en `push.js`, con su token en `push_devices`.
+- Puntos, premios y sellos salen al entrar la compra. Cupones por vencer y promociones nuevas salen con el cron `/cron/resumen-compras` (10 de Argentina).
+- No hay nada que configurar: las claves que firman los avisos se crean solas en la tabla `app_keys`. Si se borran, cada persona tiene que volver a activar los avisos.
+- En iPhone funcionan solo con ZIGEME agregada a la pantalla de inicio (iOS 16.4 o más nuevo).

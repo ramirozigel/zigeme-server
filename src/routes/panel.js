@@ -2,6 +2,7 @@
 import express from 'express';
 import { verify, readCookie } from '../core/auth.js';
 import { recordSale } from '../core/ledger.js';
+import { enSegundoPlano } from '../core/background.js';
 import { normalizarEmail, normalizarDni, PESOS_POR_PUNTO } from '../core/points.js';
 import { logoHtml, faviconLinks } from '../core/marca.js';
 
@@ -27,7 +28,7 @@ button{font:inherit;font-weight:500;background:var(--marino);color:#fff;border:0
 </style></head><body><header>${logoHtml({ size: 22 })}<span>${esc(title)}</span></header><main>${body}</main></body></html>`;
 }
 
-export function panelRoutes({ pool, config }) {
+export function panelRoutes({ pool, config, avisos, log = console }) {
   const r = express.Router();
   r.use(express.urlencoded({ extended: false }));
 
@@ -95,6 +96,7 @@ ${premios.map((p) => `<tr><td>${esc(p.title)}</td><td>${p.cost_points} pts</td><
     res.redirect('/panel?ok=' + encodeURIComponent(r2.pending
       ? 'Venta cargada. Los puntos quedan pendientes hasta que el cliente se registre en ZIGEME.'
       : 'Venta cargada y puntos acreditados.'));
+    if (avisos && r2.purchase) enSegundoPlano(avisos.porCompra(r2.purchase), log, 'No se pudo avisar la compra');
   });
 
   r.post('/panel/premios', async (req, res) => {

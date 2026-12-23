@@ -31,12 +31,14 @@ export function legalRoutes() {
 <h2>Qué datos guardamos</h2>
 <ul><li>Los que cargás al registrarte: nombre, DNI, email, fecha de nacimiento y clave (guardada cifrada).</li>
 <li>Los de tus compras en tiendas adheridas que nos envía cada tienda: email y DNI del comprador, monto, fecha y número de orden.</li>
-<li>Tus puntos, canjes y cupones.</li></ul>
+<li>Tus puntos, canjes y cupones.</li>
+<li>Si activás las notificaciones, la dirección que genera tu navegador o celular para recibirlas y qué avisos elegiste.</li></ul>
 <h2>Para qué los usamos</h2>
 <ul><li>Asociar tus compras a tu cuenta y calcular tus puntos.</li>
 <li>Crear los cupones que canjeás en cada tienda.</li>
 <li>Verificar que seas mayor de 18 años y darte beneficios por tu cumpleaños.</li>
-<li>Avisarte sobre tu cuenta, por ejemplo con el código para verificar tu email.</li></ul>
+<li>Avisarte sobre tu cuenta, por ejemplo con el código para verificar tu email.</li>
+<li>Mandarte notificaciones de puntos, premios y cupones si las activás, y de promociones de tus marcas solo si las aceptás aparte. Las apagás cuando quieras en Mi cuenta.</li></ul>
 <h2>Con quién los compartimos</h2>
 <p>Cada tienda adherida ve las compras que hiciste en ella y los puntos y cupones de esa tienda. No vendemos tus datos ni los compartimos con otras tiendas. Usamos proveedores para alojar el servicio y enviar emails, que solo los tratan para prestarnos ese servicio.</p>
 <h2>Cuánto tiempo los guardamos</h2>

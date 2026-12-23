@@ -1,0 +1,16 @@
+{
+  "id": "/app",
+  "name": "ZIGEME",
+  "short_name": "ZIGEME",
+  "description": "Sumá puntos en tus marcas y canjealos por premios.",
+  "lang": "es-AR",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffcf3f",
+  "theme_color": "#ffcf3f",
+  "icons": [
+    { "src": "/marca/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/marca/icono-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

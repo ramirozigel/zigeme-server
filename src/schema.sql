@@ -315,7 +315,68 @@ CREATE TABLE IF NOT EXISTS email_opt_outs (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- v14: los comercios entran con un código de un solo uso que llega por email (sin clave).
+-- v14: notificaciones al celular (puntos, premios, cupones por vencer y promociones de tus marcas).
+-- Claves propias del servidor que se generan solas la primera vez (ej. las que firman las notificaciones web).
+CREATE TABLE IF NOT EXISTS app_keys (
+  name        TEXT PRIMARY KEY,
+  value       JSONB NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Celulares y navegadores donde la persona activó los avisos. channel = por dónde se manda: hoy 'web';
+-- para las apps de App Store y Google Play se suma otro canal y endpoint guarda el token del celular.
+CREATE TABLE IF NOT EXISTS push_devices (
+  id          BIGSERIAL PRIMARY KEY,
+  person_id   BIGINT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  channel     TEXT NOT NULL DEFAULT 'web',
+  endpoint    TEXT NOT NULL UNIQUE,
+  keys        JSONB,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_ok_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS push_devices_person_idx ON push_devices (person_id);
+-- Qué quiere recibir cada persona. Sin fila = todo menos promociones, que se aceptan aparte (promos_at = cuándo).
+CREATE TABLE IF NOT EXISTS person_notifications (
+  person_id   BIGINT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE,
+  puntos      BOOLEAN NOT NULL DEFAULT true,
+  premios     BOOLEAN NOT NULL DEFAULT true,
+  cupones     BOOLEAN NOT NULL DEFAULT true,
+  promos      BOOLEAN NOT NULL DEFAULT false,
+  promos_at   TIMESTAMPTZ
+);
+-- Marcas de las que la persona no quiere avisos.
+CREATE TABLE IF NOT EXISTS person_store_mutes (
+  person_id   BIGINT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  store_id    BIGINT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  PRIMARY KEY (person_id, store_id)
+);
+-- Avisos que cada tienda apagó o cambió. Sin fila = prendido con el texto de ZIGEME; body NULL = texto de ZIGEME.
+CREATE TABLE IF NOT EXISTS store_notifications (
+  store_id    BIGINT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('puntos','premio','sello','cupon','promo')),
+  active      BOOLEAN NOT NULL DEFAULT true,
+  body        TEXT,
+  PRIMARY KEY (store_id, kind)
+);
+-- Avisos mandados. La clave única evita mandar dos veces el mismo (ej. 'compra:12', 'canje:7').
+CREATE TABLE IF NOT EXISTS notifications_sent (
+  id          BIGSERIAL PRIMARY KEY,
+  person_id   BIGINT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  store_id    BIGINT REFERENCES stores(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL,
+  dedupe_key  TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (person_id, dedupe_key)
+);
+-- announced_at NULL = premio o tarjeta de sellos que todavía no se avisó como promoción nueva.
+-- Lo que ya existía al crear la columna queda como avisado (toma el DEFAULT, que después se saca).
+ALTER TABLE rewards ADD COLUMN IF NOT EXISTS announced_at TIMESTAMPTZ DEFAULT now();
+ALTER TABLE rewards ALTER COLUMN announced_at DROP DEFAULT;
+ALTER TABLE stamp_programs ADD COLUMN IF NOT EXISTS announced_at TIMESTAMPTZ DEFAULT now();
+ALTER TABLE stamp_programs ALTER COLUMN announced_at DROP DEFAULT;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS last_promo_at TIMESTAMPTZ;
+
+-- v15: los comercios entran con un código de un solo uso que llega por email (sin clave).
 -- company_id solo se completa cuando el código confirma un cambio de email.
 CREATE TABLE IF NOT EXISTS company_codes (
   id          BIGSERIAL PRIMARY KEY,

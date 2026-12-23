@@ -5,13 +5,15 @@ import crypto from 'node:crypto';
 import { hashPassword, checkPassword, sign, verify } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { nivelPorGasto, programaNiveles } from '../core/niveles.js';
+import { GRUPOS, preferencias } from '../core/avisos.js';
+import { suscripcionValida } from '../core/push.js';
 import { claimPendingPurchases, balances, redeem, welcomeCoupon, redeemStampCard, httpError } from '../core/ledger.js';
 
 const TOKEN_TTL = 30 * 86400;
 const CODE_TTL_MIN = 15;
 const hashCode = (code) => crypto.createHash('sha256').update(String(code)).digest('hex');
 
-export function apiRoutes({ pool, config, adapterFor, mailer }) {
+export function apiRoutes({ pool, config, adapterFor, mailer, push }) {
   const r = express.Router();
 
   // CORS: la app de cliente puede estar publicada en otro dominio (ALLOWED_ORIGINS, separados por coma).
@@ -135,6 +137,66 @@ export function apiRoutes({ pool, config, adapterFor, mailer }) {
     if (req.body.recibeResumen) await pool.query(`DELETE FROM email_opt_outs WHERE email = $1`, [p.email]);
     else await pool.query(`INSERT INTO email_opt_outs (email) VALUES ($1) ON CONFLICT DO NOTHING`, [p.email]);
     res.json({ recibeResumen: req.body.recibeResumen });
+  }));
+
+  // Notificaciones al celular: qué recibe la persona, de qué marcas y en qué celulares.
+  async function misAvisos(personId) {
+    const [avisos, { rows: mutes }, { rows: [d] }] = await Promise.all([
+      preferencias(pool, personId),
+      pool.query(`SELECT store_id FROM person_store_mutes WHERE person_id = $1`, [personId]),
+      pool.query(`SELECT COUNT(*)::int AS n FROM push_devices WHERE person_id = $1`, [personId])]);
+    return { avisos, silenciadas: mutes.map((m) => Number(m.store_id)), celulares: d.n };
+  }
+
+  r.get('/push/key', wrap(async (req, res) => {
+    auth(req);
+    res.json({ publicKey: await push.clavePublica() });
+  }));
+
+  r.get('/me/notifications', wrap(async (req, res) => {
+    res.json(await misAvisos(auth(req)));
+  }));
+
+  // { avisos: { promos: true } } cambia qué recibe; { marca: 12, recibe: false } silencia una marca.
+  r.post('/me/notifications', wrap(async (req, res) => {
+    const personId = auth(req);
+    const { avisos, marca, recibe } = req.body;
+    if (avisos) {
+      const p = await preferencias(pool, personId);
+      for (const g of GRUPOS) if (typeof avisos[g] === 'boolean') p[g] = avisos[g];
+      await pool.query(
+        `INSERT INTO person_notifications (person_id, puntos, premios, cupones, promos, promos_at) VALUES ($1,$2,$3,$4,$5, CASE WHEN $5 THEN now() END)
+         ON CONFLICT (person_id) DO UPDATE SET puntos=$2, premios=$3, cupones=$4, promos=$5,
+           promos_at = CASE WHEN $5 AND person_notifications.promos THEN person_notifications.promos_at WHEN $5 THEN now() END`,
+        [personId, p.puntos, p.premios, p.cupones, p.promos]);
+    }
+    if (marca !== undefined) {
+      if (!Number.isSafeInteger(marca) || typeof recibe !== 'boolean') throw httpError(400, 'Marca inválida');
+      if (recibe) await pool.query(`DELETE FROM person_store_mutes WHERE person_id = $1 AND store_id = $2`, [personId, marca]);
+      else await pool.query(`INSERT INTO person_store_mutes (person_id, store_id) SELECT $1, id FROM stores WHERE id = $2 ON CONFLICT DO NOTHING`, [personId, marca]);
+    }
+    res.json(await misAvisos(personId));
+  }));
+
+  // Activar en este celular. Si el celular era de otra cuenta, pasa a esta.
+  r.post('/me/push', wrap(async (req, res) => {
+    const personId = auth(req);
+    const s = req.body.subscription;
+    if (!suscripcionValida(s)) throw httpError(400, 'Este navegador no permite recibir notificaciones');
+    await pool.query(
+      `INSERT INTO push_devices (person_id, channel, endpoint, keys) VALUES ($1,'web',$2,$3)
+       ON CONFLICT (endpoint) DO UPDATE SET person_id = $1, keys = $3`,
+      [personId, s.endpoint, { p256dh: s.keys.p256dh, auth: s.keys.auth }]);
+    // Tope por persona: quedan los 10 celulares más nuevos.
+    await pool.query(
+      `DELETE FROM push_devices WHERE person_id = $1 AND id NOT IN (SELECT id FROM push_devices WHERE person_id = $1 ORDER BY id DESC LIMIT 10)`, [personId]);
+    res.status(201).json(await misAvisos(personId));
+  }));
+
+  r.post('/me/push/remove', wrap(async (req, res) => {
+    const personId = auth(req);
+    await pool.query(`DELETE FROM push_devices WHERE person_id = $1 AND endpoint = $2`, [personId, String(req.body.endpoint || '')]);
+    res.json(await misAvisos(personId));
   }));
 
   r.get('/me/points', wrap(async (req, res) => {

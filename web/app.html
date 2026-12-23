@@ -11,6 +11,7 @@
 <link rel="icon" href="/marca/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/marca/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="/marca/apple-touch-icon.png">
+<link rel="manifest" href="/app.webmanifest">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
 <style>
 /* Layout: "billetera soleada". Bloque amarillo con el saldo arriba, listas simples abajo; el panel de la tienda usa la misma paleta con navegación lateral. */
@@ -252,6 +253,27 @@ button.li { cursor: pointer } button.li:hover { background: var(--sunk) }
 .screen .auth-intro .logo { margin-bottom: 10px }
 .screen .home-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px }
 
+/* Notificaciones: preferencias del cliente y textos de la tienda */
+.sw { display: flex; align-items: center; gap: 12px; cursor: pointer; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.sw:last-child { border-bottom: 0 }
+.sw > span:first-child { flex: 1; min-width: 0 } .sw b { display: block; font-weight: 500 } .sw .s { font-size: 0.82rem; color: var(--muted) }
+.sw input { appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 46px; height: 28px; padding: 0; margin: 0; border-radius: 99px; background: var(--line); border: 0; position: relative; cursor: pointer; transition: background .15s }
+.sw input::before { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .15s }
+.sw input:checked { background: var(--ok) } .sw input:checked::before { transform: translateX(18px) }
+.sw input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.sws { display: grid }
+.aviso { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line) }
+.aviso .sw { padding: 0; border: 0 }
+.aviso.off .cfg { display: none }
+.aviso .cfg { display: grid; gap: 8px }
+.aviso textarea { font: inherit; color: inherit; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; width: 100%; resize: vertical }
+.aviso .vars { display: flex; gap: 6px; flex-wrap: wrap; align-items: center }
+.aviso .vars button { border: 1px solid var(--line); background: var(--sunk); border-radius: 99px; padding: 5px 10px; font-size: 0.78rem; font-weight: 600 }
+.notif { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px; align-items: center; background: var(--sunk); border-radius: 18px; padding: 11px 13px }
+.notif .mono-av { width: 38px; height: 38px; border-radius: 10px; font-size: 1rem }
+.notif b { display: block; font-size: 0.86rem; line-height: 1.25 } .notif p { font-size: 0.86rem; line-height: 1.35; overflow-wrap: anywhere }
+.invita { display: grid; gap: 10px; background: var(--sun-soft); border-radius: 18px; padding: 14px 16px }
+
 /* Tarjetas para la wallet */
 .lvl { display: inline-flex; align-items: center; gap: 4px; font-size: 0.7rem; font-weight: 800; padding: 3px 9px 3px 5px; border-radius: 99px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; vertical-align: middle; box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 1px 2px rgb(0 0 0 / .18) }
 .lvl svg { width: 14px; height: 14px; flex: none }
@@ -461,8 +483,8 @@ async function loadStoreData() {
   SD = {};
   if (!ui.storeId) return;
   const id = ui.storeId;
-  const [a, b, c, d, e] = await Promise.all([api(`/company/stores/${id}/summary`), api(`/company/stores/${id}/customers`), api(`/company/stores/${id}/rewards`), api(`/company/stores/${id}/stamps`), api(`/company/stores/${id}/levels`)]);
-  SD = { summary: a, customers: b.clientes, rewards: c.premios, stamps: d, levels: e };
+  const [a, b, c, d, e, n] = await Promise.all([api(`/company/stores/${id}/summary`), api(`/company/stores/${id}/customers`), api(`/company/stores/${id}/rewards`), api(`/company/stores/${id}/stamps`), api(`/company/stores/${id}/levels`), api(`/company/stores/${id}/notifications`)]);
+  SD = { summary: a, customers: b.clientes, rewards: c.premios, stamps: d, levels: e, notif: n };
 }
 const curStore = () => C?.tiendas.find(t => t.id === ui.storeId);
 function logout() { setToken(null); D = null; ui = { ...ui, screen: null, tab: 'inicio', brandId: null, err: '' }; render() }
@@ -470,7 +492,7 @@ function logout() { setToken(null); D = null; ui = { ...ui, screen: null, tab: '
 async function loadAll() {
   const me = await api('/me');
   if (!me.emailVerified) { D = { me }; ui.screen = 'verify'; return }
-  const [p, s, r, c, a, st, lv] = await Promise.all([api('/me/points'), api('/stores'), api('/rewards'), api('/me/coupons'), api('/me/activity'), api('/me/stamps'), api('/me/levels')]);
+  const [p, s, r, c, a, st, lv, nt] = await Promise.all([api('/me/points'), api('/stores'), api('/rewards'), api('/me/coupons'), api('/me/activity'), api('/me/stamps'), api('/me/levels'), api('/me/notifications'), leerPush()]);
   const num = v => v === null || v === undefined ? null : Number(v); // Postgres devuelve los ids como texto
   D = { me,
     saldos: p.saldos.map(x => ({ ...x, store_id: num(x.store_id) })),
@@ -479,8 +501,10 @@ async function loadAll() {
     coupons: c.cupones.map(x => ({ ...x, storeId: num(x.storeId) })),
     activity: a.movimientos.map(x => ({ ...x, storeId: num(x.storeId), amount: num(x.amount) })),
     stamps: st.sellos.map(x => ({ ...x, storeId: num(x.storeId) })),
-    levels: lv.niveles.map(x => ({ ...x, storeId: num(x.storeId) })) };
+    levels: lv.niveles.map(x => ({ ...x, storeId: num(x.storeId) })),
+    notif: nt };
   ui.screen = null;
+  if (PUSH.sub) guardarPush().catch(() => {}); // el navegador puede haber cambiado la dirección de este celular
 }
 const zigemePts = () => (D.saldos.find(x => x.store_id === null) || {}).points || 0;
 const ptsIn = id => (D.saldos.find(x => x.store_id === id) || {}).points || 0;
@@ -742,6 +766,78 @@ function zigemeNext() {
   if (!next) return '';
   return `<div class="stack" style="gap:6px"><p class="small" style="font-weight:600">Próximo premio ZIGEME: te faltan ${nf(next.cost_points - pts)} pts para ${esc(next.title)}</p>${progBar(pct, 'Progreso al próximo premio ZIGEME')}</div>`;
 }
+/* ---------- Notificaciones en este celular ---------- */
+// estado: 'prendido', 'apagado', 'bloqueado' (dijo que no en el navegador), 'inicio' (iPhone sin agregar a la pantalla de inicio) o 'no' (no se puede).
+const PUSH = { estado: 'no', sub: null };
+const esIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function leerPush() {
+  PUSH.sub = null;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { PUSH.estado = esIphone && !navigator.standalone ? 'inicio' : 'no'; return }
+  if (Notification.permission === 'denied') { PUSH.estado = 'bloqueado'; return }
+  try { PUSH.sub = Notification.permission === 'granted' ? await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription() || null : null } catch (e) {}
+  PUSH.estado = PUSH.sub ? 'prendido' : 'apagado';
+}
+async function guardarPush() { D.notif = await api('/me/push', { method: 'POST', body: JSON.stringify({ subscription: PUSH.sub }) }) }
+async function activarPush() {
+  // El permiso se pide primero: el iPhone solo lo acepta como respuesta directa al toque.
+  const permiso = await Notification.requestPermission();
+  if (permiso !== 'granted') { await leerPush(); if (permiso === 'denied') throw new Error('El celular bloqueó las notificaciones. Activalas desde los ajustes.'); return false }
+  await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  const reg = await navigator.serviceWorker.ready;
+  const { publicKey } = await api('/push/key');
+  const clave = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const opts = { userVisibleOnly: true, applicationServerKey: clave };
+  try { PUSH.sub = await reg.pushManager.subscribe(opts) }
+  catch (e) {
+    // Quedó una activación vieja con otra clave: se saca y se hace de nuevo.
+    const vieja = await reg.pushManager.getSubscription();
+    if (!vieja) throw new Error('No pudimos activar las notificaciones en este celular. Probá de nuevo en un rato.');
+    await vieja.unsubscribe(); PUSH.sub = await reg.pushManager.subscribe(opts);
+  }
+  try { await guardarPush() } catch (e) { await PUSH.sub.unsubscribe().catch(() => {}); await leerPush(); throw e }
+  PUSH.estado = 'prendido';
+  return true;
+}
+async function apagarPush() {
+  const s = PUSH.sub; if (!s) return;
+  // Con sacarlo del navegador alcanza; si el servidor no se entera ahora, lo borra en el próximo envío.
+  const r = await api('/me/push/remove', { method: 'POST', body: JSON.stringify({ endpoint: s.endpoint }) }).catch(() => null);
+  if (r && D) D.notif = r;
+  await s.unsubscribe().catch(() => {});
+  await leerPush();
+}
+const swRow = (attrs, on, titulo, detalle) => `<label class="sw"><span><b>${titulo}</b>${detalle ? `<span class="s">${detalle}</span>` : ''}</span><input type="checkbox" role="switch" ${attrs} ${on ? 'checked' : ''}></label>`;
+function notifCard() {
+  const n = D.notif, a = n.avisos, marcas = myStores();
+  const estado = {
+    prendido: `<p class="small muted">Este celular recibe los avisos.</p><div><button class="btn sm" data-act="pushOff" ${ui.busy ? 'disabled' : ''}>Apagar en este celular</button></div>`,
+    apagado: `<p class="small muted">Te avisamos en el celular cuando sumás puntos, cuando te alcanza para un premio y antes de que se venza un cupón.</p><div><button class="btn pri" data-act="pushOn" ${ui.busy ? 'disabled' : ''}>Activar notificaciones</button></div>`,
+    bloqueado: '<p class="small muted">Las notificaciones de ZIGEME están bloqueadas en este celular. Para recibirlas, permitilas en los ajustes del celular o del navegador y volvé a abrir ZIGEME.</p>',
+    inicio: '<p class="small muted">Para recibir avisos en el iPhone, primero agregá ZIGEME a la pantalla de inicio: tocá <b>Compartir</b> y después <b>Agregar a inicio</b>. Abrila desde ese ícono y activá las notificaciones acá.</p>',
+    no: `<p class="small muted">${esIphone ? 'Para recibir avisos necesitás iOS 16.4 o más nuevo. Si ya lo tenés, borrá el ícono de ZIGEME y volvé a agregarlo a la pantalla de inicio.' : 'Este navegador no permite recibir notificaciones. Probá abrir ZIGEME en Chrome desde el celular.'}</p>`,
+  }[PUSH.estado];
+  return `<div class="card" id="notif"><div class="head"><h3>Notificaciones</h3>${PUSH.estado === 'prendido' ? '<span class="chip ok">● Activas</span>' : ''}</div>
+    ${estado}
+    ${n.celulares ? `<div class="sws"><div class="sec">Qué querés recibir</div>
+      ${swRow('data-change="aviso" data-k="puntos"', a.puntos, 'Puntos', 'Cuando una compra te suma')}
+      ${swRow('data-change="aviso" data-k="premios"', a.premios, 'Premios', 'Cuando ya podés canjear o te falta 1 sello')}
+      ${swRow('data-change="aviso" data-k="cupones"', a.cupones, 'Cupones por vencer', 'Tres días antes, si no lo usaste')}
+      ${swRow('data-change="aviso" data-k="promos"', a.promos, 'Promociones', 'Cuando una de tus marcas suma un premio nuevo')}</div>
+    ${marcas.length ? `<div class="sws"><div class="sec">De qué marcas</div>${marcas.map(s => swRow(`data-change="avisoMarca" data-k="${s.id}"`, !n.silenciadas.includes(s.id), esc(s.name))).join('')}</div>` : ''}` : ''}</div>`;
+}
+// Invitación en el inicio, hasta que las active o toque "Ahora no".
+function notifInvite() {
+  let no = false; try { no = localStorage.getItem('zg_avisos_no') === '1' } catch (e) {}
+  if (no || PUSH.estado !== 'apagado' || !myStores().length) return '';
+  return `<section class="invita"><div><b>Enterate cuando sumás puntos</b><p class="small">Te avisamos en el celular cuando te alcanza para un premio y antes de que se venza un cupón.</p></div>
+    <div class="acts" style="justify-content:start"><button class="btn sm pri" data-act="pushOn" ${ui.busy ? 'disabled' : ''}>Activar avisos</button><button class="btn sm ghost" data-act="pushNo">Ahora no</button></div></section>`;
+}
+function abrirDesdeAviso(hash) {
+  const m = String(hash || '').match(/^#marca-(\d+)$/); if (!m) return false;
+  ui.role = 'cliente'; ui.tab = 'inicio'; ui.brandId = Number(m[1]); return true;
+}
+navigator.serviceWorker?.addEventListener('message', e => { if (token && abrirDesdeAviso(e.data?.abrir)) { closeModal(); run(loadAll).then(toTop) } });
+
 function viewHome() {
   const brands = myStores(); const total = brands.reduce((a, s) => a + ptsIn(s.id), 0);
   const first = (D.me.name || '').split(' ')[0];
@@ -755,6 +851,7 @@ function viewHome() {
       ${zigemeNext()}
       <div class="quick"><button class="main" data-act="tab" data-v="tarjetas">Mis tarjetas</button><button data-act="tab" data-v="tiendas">Tiendas</button></div>
     </section>
+    ${notifInvite()}
     <div class="home-cols">
       <section class="home">
         <div class="sec">Tus marcas</div>
@@ -828,6 +925,7 @@ function viewAccount() {
     </tbody></table></div></div>
     <section class="stack"><div class="sec">Todos mis cupones</div>${couponsTable(D.coupons)}</section>
     <section class="stack"><div class="sec">Todos mis movimientos</div>${activityTable(D.activity)}</section>
+    ${notifCard()}
     <div class="card"><h3>Emails</h3>
       <label class="f" style="flex-direction:row;align-items:center;gap:10px;display:flex"><input type="checkbox" data-change="resumen" ${D.me.recibeResumen !== false ? 'checked' : ''} style="width:22px;height:22px"> Resumen de puntos el día después de cada compra</label>
       <p class="small muted">Te contamos cuántos puntos sumaste, cuántos tenés y qué podés canjear. Los emails de seguridad te llegan igual.</p></div>
@@ -899,6 +997,7 @@ function sPuntos(st) {
   </form>
   ${stampForm(st)}
   ${levelForm()}
+  ${avisosForm(st)}
   <form class="card" data-form="emailCompra">
     <div class="head"><h3>Email después de cada compra</h3>${st.emailCompra !== false ? '<span class="chip ok">● Activo</span>' : '<span class="chip">Apagado</span>'}</div>
     <p class="small muted">Al día siguiente de comprar, cada cliente recibe un email con los puntos que sumó, cuántos tiene en tu tienda y en ZIGEME, y los premios que ya puede canjear. Si todavía no tiene cuenta, lo invita a crearla para cobrar sus puntos. Sale con tu nombre y tu color; cada cliente se puede dar de baja.</p>
@@ -910,6 +1009,26 @@ function sPuntos(st) {
     <p class="small muted">Lo ven los socios de ZIGEME que todavía no te compraron, en Tiendas adheridas. Cada uno lo pide una vez y se crea en tu tienda para su primera compra.</p>
     <div class="row"><label class="f">Descuento (%) <span class="h">Vacío o 0 = sin cupón</span><input name="pct" type="number" min="0" max="90" value="${st.welcomePct ?? ''}"></label></div>
     <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar cupón</button></div>
+  </form>`;
+}
+// Notificaciones al celular de los clientes: cada una se apaga o se escribe a gusto, con ejemplo en vivo.
+const AVISO_EJ = { puntos: '50 puntos', saldo: '320 puntos', premio: '10% de descuento', vence: 'en 3 días' };
+const VAR_LBL = { puntos: 'puntos que sumó', saldo: 'puntos que tiene', premio: 'premio', vence: 'cuándo vence', tienda: 'nombre de tu tienda' };
+const avisoEjemplo = (t, st) => esc(t.replace(/\{(\w+)\}/g, (m, v) => v === 'tienda' ? st.name : AVISO_EJ[v] ?? m));
+function avisosForm(st) {
+  const n = SD.notif, k = n.clientes;
+  return `<form class="card" data-form="avisos">
+    <h3>Notificaciones a tus clientes</h3>
+    <p class="small muted">Les llegan al celular con tu nombre a los clientes que las activaron en ZIGEME. ${k.total ? `Hoy las ${k.total === 1 ? 'recibe 1 cliente' : `reciben ${nf(k.total)} clientes`}${k.promos ? ` y ${nf(k.promos)} ${k.promos === 1 ? 'aceptó' : 'aceptaron'} promociones` : ''}.` : 'Todavía ninguno de tus clientes las activó.'}</p>
+    <div>${n.avisos.map(a => `<div class="aviso ${a.active ? '' : 'off'}" data-aviso="${a.kind}">
+      ${swRow('data-change="avisoOn" name="on_' + a.kind + '"', a.active, esc(a.nombre), esc(a.cuando))}
+      <div class="cfg">
+        <div class="notif">${av(st)}<div><b>${esc(st.name)}</b><p data-ej>${avisoEjemplo(a.texto, st)}</p></div></div>
+        <textarea name="txt_${a.kind}" rows="2" maxlength="${n.maxTexto}" aria-label="Texto: ${esc(a.nombre)}" data-input="aviso">${esc(a.texto)}</textarea>
+        <div class="vars"><span class="small muted">Agregar:</span>${a.variables.map(v => `<button type="button" data-act="avisoVar" data-v="${a.kind}:${v}">${VAR_LBL[v]}</button>`).join('')}<button type="button" class="btn ghost" data-act="avisoReset" data-v="${a.kind}">Volver al original</button></div>
+      </div></div>`).join('')}</div>
+    <p class="small muted">Lo que está entre llaves, como {puntos}, se completa solo para cada cliente.</p>
+    <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar notificaciones</button></div>
   </form>`;
 }
 function levelForm() {
@@ -1134,7 +1253,27 @@ async function run(fn) {
   if (msg) toast(esc(msg));
 }
 const acts = {
-  closeModal, logout, clogout,
+  closeModal, clogout,
+  // Al salir, este celular deja de recibir los avisos de la cuenta.
+  async logout() { try { await apagarPush() } catch (e) {} logout() },
+  async pushOn() {
+    let ok = false;
+    await run(async () => { ok = await activarPush() });
+    if (!ok) return;
+    if (D.notif.avisos.promos) return toast('Listo, este celular recibe los avisos');
+    modal(`<h2>Notificaciones activadas</h2><p>¿Querés que también te avisemos cuando una de tus marcas suma una promoción?</p>
+      <p class="small muted">Como mucho una por semana de cada marca. Lo cambiás cuando quieras en Mi cuenta.</p>
+      <div class="row"><button class="btn ghost" data-act="closeModal">No, gracias</button><button class="btn pri" data-act="promosOn">Sí, avisame</button></div>`);
+  },
+  pushOff() { run(async () => { await apagarPush(); toastLater('Este celular ya no recibe avisos') }) },
+  pushNo() { try { localStorage.setItem('zg_avisos_no', '1') } catch (e) {} render() },
+  promosOn() { closeModal(); run(async () => { D.notif = await api('/me/notifications', { method: 'POST', body: JSON.stringify({ avisos: { promos: true } }) }); toastLater('Listo, te avisamos de las promociones de tus marcas') }) },
+  avisoVar(v) {
+    const [kind, dato] = v.split(':'), t = document.querySelector(`[data-aviso="${kind}"] textarea`), x = `{${dato}}`;
+    if (t.value.length + x.length > t.maxLength) return toast(`El texto puede tener hasta ${t.maxLength} letras`);
+    t.setRangeText(x, t.selectionStart, t.selectionEnd, 'end'); t.focus(); avisoPreview(t);
+  },
+  avisoReset(kind) { const t = document.querySelector(`[data-aviso="${kind}"] textarea`); t.value = SD.notif.avisos.find(a => a.kind === kind).textoZigeme; avisoPreview(t) },
   async previewMail(v) {
     let d = null;
     await run(async () => { d = await api(`/company/stores/${ui.storeId}/purchase-email-preview${v === '0' ? '?sinCuenta=1' : ''}`) });
@@ -1186,10 +1325,17 @@ const acts = {
 };
 function switchStore(id) { ui.storeId = id; SD = {}; ui.prods = null; ui.gift = null; ui.prodErr = null; ui.prodQ = ''; render(); run(loadStoreData) }
 function fileToDataUrl(file) { return new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(file) }) }
+function avisoPreview(t) { t.closest('.aviso').querySelector('[data-ej]').innerHTML = avisoEjemplo(t.value, curStore()) }
+document.addEventListener('input', e => { if (e.target.dataset?.input === 'aviso') avisoPreview(e.target) });
 document.addEventListener('change', async e => {
   const k = e.target.dataset?.change; if (!k) return;
   if (k === 'store') switchStore(Number(e.target.value));
   if (k === 'resumen') { const on = e.target.checked; run(async () => { await api('/me/preferences', { method: 'POST', body: JSON.stringify({ recibeResumen: on }) }); D.me.recibeResumen = on; toastLater(on ? 'Vas a recibir el resumen después de cada compra' : 'Listo, no te mandamos más resúmenes') }) }
+  if (k === 'avisoOn') e.target.closest('.aviso').classList.toggle('off', !e.target.checked);
+  if (k === 'aviso' || k === 'avisoMarca') {
+    const on = e.target.checked, d = e.target.dataset.k;
+    run(async () => { D.notif = await api('/me/notifications', { method: 'POST', body: JSON.stringify(k === 'aviso' ? { avisos: { [d]: on } } : { marca: Number(d), recibe: on }) }) });
+  }
   if (k === 'color') run(async () => { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ color: e.target.value }) }); await loadCompany(); toastLater('Color guardado') });
   if (k === 'logo') {
     const f = e.target.files[0]; if (!f) return;
@@ -1213,6 +1359,12 @@ const forms = {
   async levels(f) {
     await api(`/company/stores/${ui.storeId}/levels`, { method: 'POST', body: JSON.stringify({ active: f.active.checked, months: Number(f.months.value), gold: f.gold.value, platinum: f.platinum.value, zafiro: f.zafiro.value }) });
     await loadStoreData(); toastLater(f.active.checked ? 'Niveles activos' : 'Niveles guardados (apagados)');
+  },
+  async avisos(f) {
+    const avisos = SD.notif.avisos.map(({ kind }) => ({ kind, active: f['on_' + kind].checked, texto: f['txt_' + kind].value }));
+    SD.notif.avisos = SD.notif.avisos.map((a, i) => ({ ...a, ...avisos[i] })); // si el servidor rechaza un texto, no se pierde lo escrito
+    await api(`/company/stores/${ui.storeId}/notifications`, { method: 'POST', body: JSON.stringify({ avisos }) });
+    SD.notif = await api(`/company/stores/${ui.storeId}/notifications`); toastLater('Notificaciones guardadas');
   },
   async emailCompra(f) { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ emailCompra: f.on.checked }) }); await loadCompany(); toastLater(f.on.checked ? 'Email después de cada compra activo' : 'Email después de cada compra apagado') },
   async welcome(f) { await api(`/company/stores/${ui.storeId}/settings`, { method: 'POST', body: JSON.stringify({ welcomePct: f.pct.value }) }); await loadCompany(); toastLater('Cupón de bienvenida guardado') },
@@ -1305,6 +1457,9 @@ addEventListener('hashchange', () => { if (readResetLink()) render() });
       const a = datos(ctoken || ''), n = datos(d.token);
       if (!(a.companyId === n.companyId && a.exp > n.exp)) setCToken(d.token);
     } catch (e) {}
+    history.replaceState(null, '', location.pathname);
+  } else if (token && abrirDesdeAviso(location.hash)) {
+    // Tocó una notificación con la app cerrada.
     history.replaceState(null, '', location.pathname);
   } else if (ctoken && (!token || soporte)) ui.role = 'comercio';
   if (ctoken) { try { await loadCompany() } catch (e) { setCToken(null); C = null } }
