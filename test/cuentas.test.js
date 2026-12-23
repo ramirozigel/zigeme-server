@@ -1,8 +1,11 @@
 // Qué parte de las compras es de personas con cuenta. Se saltea si no hay TEST_DATABASE_URL.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import express from 'express';
 import { createPool, migrate } from '../src/db.js';
-import { comprasConCuenta } from '../src/core/cuentas.js';
+import { comprasConCuenta, compradores } from '../src/core/cuentas.js';
+import { adminRoutes } from '../src/routes/admin.js';
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -53,5 +56,66 @@ test('compras con cuenta: este mes y desde el inicio, por tienda y en toda la re
     assert.deepEqual(sola.general, ta);
     assert.equal(sola.deTienda(b).total.compras, 0);
     assert.equal((await comprasConCuenta(pool, vacia)).general.mes.pct.conCuenta, 0);
+
+    // La lista de cada grupo coincide con el indicador, en la red y por tienda.
+    for (const [storeId, ind] of [[null, general], [a, ta]]) {
+      for (const [soloMes, p] of [[true, ind.mes], [false, ind.total]]) {
+        const ver = (grupo) => compradores(pool, { grupo, storeId, soloMes });
+        const sin = await ver('sin');
+        assert.equal((await ver('ya')).compras, p.yaTenian);
+        assert.equal((await ver('despues')).compras, p.despues);
+        assert.equal(sin.compras, p.sinCuenta);
+        assert.equal(sin.personas, p.personas - p.personasConCuenta);
+        assert.equal(sin.sinDatos.length, p.sinDatos);
+      }
+    }
+    await pool.query(`INSERT INTO email_opt_outs (email) VALUES ('sin@x.com')`);
+    const sin = await compradores(pool, { grupo: 'sin', storeId: a });
+    assert.deepEqual(sin.lista.map((p) => [p.email, p.dni, p.personId, p.deBaja, p.marca]).sort(),
+      [[null, '28111222', null, false, 1], ['sin@x.com', null, null, true, 1]].sort());
+    assert.equal(sin.conEmail, 1);
+    assert.equal(sin.deBaja, 1);
+    assert.deepEqual((await compradores(pool, { grupo: 'despues' })).lista.map((p) => p.personId), [nueva]);
+    // Con límite, los totales siguen siendo los de todo el grupo.
+    const corta = await compradores(pool, { grupo: 'sin', storeId: a, limite: 1 });
+    assert.equal(corta.lista.length, 1);
+    assert.equal(corta.personas, 2);
   } finally { await pool.end(); }
+});
+
+test('compradores en el panel de administrador: se abre desde cada grupo y queda en el registro', { skip: !url && 'sin TEST_DATABASE_URL' }, async () => {
+  const pool = createPool(url);
+  let server;
+  try {
+    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await migrate(pool);
+    const { rows: [t] } = await pool.query(`INSERT INTO stores (platform, platform_store_id, name) VALUES ('tiendanube','1','Otra <b>') RETURNING id`);
+    const compra = (orden, email) => pool.query(
+      `INSERT INTO purchases (store_id, platform_order_id, origin, buyer_email, amount, brand_points, zigeme_points) VALUES ($1,$2,'online',$3,5000,5,5)`, [t.id, orden, email]);
+    await compra('901', '"<i>x"@x.com');
+    await compra('902', null);
+    const app = express();
+    app.use(adminRoutes({ pool, config: { sessionSecret: 's', adminEmails: ['a@b.c'], adminHost: '' }, mailer: {} }));
+    server = app.listen(0);
+    const base = `http://localhost:${server.address().port}`;
+    const get = (p, cookie = '') => fetch(base + p, { redirect: 'manual', headers: { cookie } });
+    assert.equal((await get('/admin/compradores')).headers.get('location'), '/admin/entrar');
+    await pool.query(`INSERT INTO admin_sessions (email, token_hash, expires_at) VALUES ('a@b.c', $1, now() + interval '1 hour')`,
+      [crypto.createHash('sha256').update('tok').digest('hex')]);
+    const ver = async (p) => { const res = await get(p, 'zg_admin=tok'); assert.equal(res.status, 200); return res.text(); };
+    // El indicador enlaza solo los grupos que tienen compras.
+    const inicio = await ver('/admin');
+    assert.match(inicio, /periodo=mes&amp;grupo=sin"/);
+    assert.doesNotMatch(inicio, /grupo=ya"/);
+    assert.match(await ver(`/admin/tiendas/${t.id}`), new RegExp(`compradores\\?tienda=${t.id}&amp;periodo=total&amp;grupo=sin"`));
+    const html = await ver(`/admin/compradores?tienda=${t.id}&periodo=mes&grupo=sin`);
+    assert.match(html, /&lt;i&gt;x&quot;@x\.com/);
+    assert.match(html, /Sin invitar/);
+    assert.match(html, /Orden 902/);
+    assert.doesNotMatch(html, /Otra <b>|<i>x/);
+    // Valores raros en la dirección: vuelve a lo de siempre, sin error.
+    assert.match(await ver('/admin/compradores?tienda=zzz&periodo=constructor&grupo=x'), /<h1>Todavía sin cuenta/);
+    const { rows } = await pool.query(`SELECT store_id FROM admin_audit WHERE action = 'view_buyers' ORDER BY id`);
+    assert.deepEqual(rows.map((x) => x.store_id), [t.id, null]);
+  } finally { server?.close(); await pool.end(); }
 });
