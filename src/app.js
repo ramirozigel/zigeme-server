@@ -16,6 +16,9 @@ import { adminRoutes } from './routes/admin.js';
 import { soporteRoutes } from './routes/soporte.js';
 import { bajaRoutes } from './routes/baja.js';
 import { enviarResumenesDeCompras } from './core/resumenCompras.js';
+import { createPush } from './core/push.js';
+import { createAvisos } from './core/avisos.js';
+import { avisosRoutes } from './routes/avisos.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,6 +45,9 @@ export async function createApp({ serverless = false } = {}) {
   const mailer = createMailer(config.email);
   if (mailer.testMode) log.warn('Email en modo prueba: los códigos se muestran en pantalla. Configurá RESEND_API_KEY antes de abrir a clientes reales.');
 
+  const push = createPush({ pool, config, log });
+  const avisos = createAvisos({ pool, push, config, log });
+
   const app = express();
   app.set('trust proxy', 1);
   app.get('/health', (req, res) => res.json({ ok: true }));
@@ -49,7 +55,7 @@ export async function createApp({ serverless = false } = {}) {
   app.use('/marca', express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), '../web/marca'), { maxAge: '7d' }));
   app.get('/favicon.ico', (req, res) => res.redirect(301, '/marca/favicon-32.png'));
 
-  const tnRoutes = tiendanubeRoutes({ pool, tn, config, log });
+  const tnRoutes = tiendanubeRoutes({ pool, tn, config, log, avisos });
 
   // Reintento de webhooks que fallaron. En Render corre cada 5 minutos (src/index.js);
   // en Vercel lo llama el cron de vercel.json, que manda "Authorization: Bearer CRON_SECRET".
@@ -60,9 +66,12 @@ export async function createApp({ serverless = false } = {}) {
     res.json({ ok: true });
   });
 
-  // Email del día siguiente a cada compra (puntos, sumados y premios). En Vercel lo llama el cron
-  // de vercel.json a las 10 de Argentina; en Render, src/index.js.
-  const resumenes = () => enviarResumenesDeCompras({ pool, mailer, config, log });
+  // Envíos de las 10 de Argentina: el email del día siguiente a cada compra y los avisos al celular
+  // (cupones por vencer y promociones nuevas). En Vercel los llama el cron de vercel.json; en Render, src/index.js.
+  const resumenes = async () => {
+    const avisados = await avisos.diarios();
+    return { ...(await enviarResumenesDeCompras({ pool, mailer, config, log })), avisos: avisados };
+  };
   app.get('/cron/resumen-compras', async (req, res) => {
     const secret = process.env.CRON_SECRET;
     if (!secret || req.get('authorization') !== `Bearer ${secret}`) return res.status(401).end();
@@ -70,12 +79,13 @@ export async function createApp({ serverless = false } = {}) {
   });
 
   app.use(tnRoutes.router);
-  app.use('/api/company', companyRoutes({ pool, config, adapterFor }));
+  app.use('/api/company', companyRoutes({ pool, config, adapterFor, avisos, log }));
   app.use('/api/password', passwordRoutes({ pool, config, mailer, log }));
-  app.use('/api', apiRoutes({ pool, config, adapterFor, mailer }));
+  app.use('/api', apiRoutes({ pool, config, adapterFor, mailer, push }));
   app.use(adminRoutes({ pool, config, mailer, log, adapterFor }));
-  app.use(panelRoutes({ pool, config }));
+  app.use(panelRoutes({ pool, config, avisos, log }));
   app.use(cuentaRoutes());
+  app.use(avisosRoutes({ pool }));
   app.use(legalRoutes());
   app.use(soporteRoutes({ pool, config, mailer, log }));
   app.use(bajaRoutes({ pool, config }));

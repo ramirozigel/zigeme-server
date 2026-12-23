@@ -6,7 +6,7 @@ import { sign, verify, readCookie } from '../core/auth.js';
 import { enSegundoPlano } from '../core/background.js';
 import { REFUND_EVENTS } from '../platforms/tiendanube.js';
 
-export function tiendanubeRoutes({ pool, tn, config, log }) {
+export function tiendanubeRoutes({ pool, tn, config, log, avisos }) {
   const r = express.Router();
 
   // Link para instalar desde fuera de Tienda Nube (ej. nuestra web).
@@ -145,7 +145,9 @@ export function tiendanubeRoutes({ pool, tn, config, log }) {
           // El webhook solo trae el id: se pide la orden completa a la API.
           const order = await tn.getOrder(storeForAdapter(store), ev.resource_id);
           if (order.paid && !order.cancelled) {
-            await recordSale(pool, store, { ...order, orderId: order.id, origin: 'online' });
+            const { purchase } = await recordSale(pool, store, { ...order, orderId: order.id, origin: 'online' });
+            // La venta ya quedó registrada: si el aviso falla, no se reintenta el webhook.
+            if (purchase && avisos) await avisos.porCompra(purchase).catch((e) => log.error('No se pudo avisar la compra', e?.message || e));
           }
         }
       }
