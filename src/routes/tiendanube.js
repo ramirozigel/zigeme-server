@@ -1,9 +1,10 @@
 // Instalación (OAuth) y webhooks de Tienda Nube.
 import express from 'express';
 import crypto from 'node:crypto';
-import { upsertStore, findStore, storeForAdapter, recordSale, reverseSale } from '../core/ledger.js';
+import { upsertStore, findStore, storeForAdapter, recordSale, reverseSale, hasCreditedSale } from '../core/ledger.js';
 import { sign, verify, readCookie } from '../core/auth.js';
 import { enSegundoPlano } from '../core/background.js';
+import { REFUND_EVENTS } from '../platforms/tiendanube.js';
 
 export function tiendanubeRoutes({ pool, tn, config, log }) {
   const r = express.Router();
@@ -130,6 +131,14 @@ export function tiendanubeRoutes({ pool, tn, config, log }) {
       } else if (ev.event === 'order/cancelled' && store.status !== 'uninstalled') {
         // También en tiendas suspendidas: una venta anulada siempre descuenta sus puntos.
         await reverseSale(pool, store, ev.resource_id);
+      } else if (REFUND_EVENTS.includes(ev.event)) {
+        // Devolución de la plata sin cancelar la orden. order/updated llega por cualquier cambio (envío, notas...):
+        // solo se consulta la orden si esa venta tiene puntos vigentes.
+        // Igual que las canceladas, vale también para tiendas suspendidas o con el abono impago.
+        if (store.status !== 'uninstalled' && store.access_token && await hasCreditedSale(pool, store, ev.resource_id)) {
+          const order = await tn.getOrder(storeForAdapter(store), ev.resource_id);
+          if (order.cancelled) await reverseSale(pool, store, ev.resource_id);
+        }
       } else if (store.status === 'active' && store.access_token && !['churn', 'suspended'].includes(store.tn_subscription)) {
         // Tiendas suspendidas o con el abono impago: las ventas no suman puntos (el evento queda registrado igual).
         if (ev.event === 'order/paid') {
@@ -151,7 +160,7 @@ export function tiendanubeRoutes({ pool, tn, config, log }) {
   async function retryPending() {
     const { rows } = await pool.query(
       `SELECT id FROM webhook_events WHERE processed_at IS NULL AND platform = 'tiendanube'
-         AND event IN ('order/paid','order/cancelled','app/uninstalled','app_subscription/updated','app/suspended','app/resumed')
+         AND event IN ('order/paid','order/cancelled','order/voided','order/updated','app/uninstalled','app_subscription/updated','app/suspended','app/resumed')
          AND received_at < now() - interval '1 minute' AND received_at > now() - interval '3 days'
        ORDER BY id LIMIT 50`);
     for (const { id } of rows) await processEvent(id).catch(() => {});

@@ -59,7 +59,7 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
     const inst = await fetch(`${base}/tiendanube/callback?code=abc`, { redirect: 'manual' });
     assert.equal(inst.status, 302);
     const cookie = inst.headers.get('set-cookie').split(';')[0];
-    assert.equal(llamadas.filter((l) => l.u.endsWith('/webhooks') && l.method === 'POST').length, 6); // 3 de órdenes y app + 3 de cobro
+    assert.equal(llamadas.filter((l) => l.u.endsWith('/webhooks') && l.method === 'POST').length, 8); // 5 de órdenes y app + 3 de cobro
 
     // 2. Webhook order/paid (y repetido: no debe sumar dos veces)
     const body = JSON.stringify({ store_id: 555, event: 'order/paid', id: 9001 });

@@ -3,10 +3,10 @@
 Servidor Node.js + Postgres que conecta ZIGEME con las tiendas.
 
 ## Qué hace hoy
-- **Instalación (OAuth)**: `/tiendanube/callback` cambia el `code` por el token, guarda la tienda, crea la cuenta de empresa y registra los webhooks `order/paid`, `order/cancelled` y `app/uninstalled`.
+- **Instalación (OAuth)**: `/tiendanube/callback` cambia el `code` por el token, guarda la tienda, crea la cuenta de empresa y registra los webhooks `order/paid`, `order/cancelled`, `order/voided`, `order/updated` y `app/uninstalled`.
 - **Puntos**: cada venta pagada suma 1 punto cada $1.000 (sin contar el envío) en puntos de la tienda y puntos ZIGEME. Las ventas cargadas a mano en el panel suman solo puntos de la tienda. Si el comprador no tiene cuenta, los puntos quedan pendientes por email/DNI hasta que se registre.
 - **Canjes**: descuenta puntos y crea en la tienda un cupón de **uso único** (`max_uses: 1`) con vencimiento. Si la tienda rechaza el cupón, devuelve los puntos.
-- **Cancelaciones**: `order/cancelled` descuenta los puntos de esa venta.
+- **Cancelaciones y devoluciones**: `order/cancelled` descuenta los puntos de esa venta (los de la tienda y los ZIGEME). Si se devuelve la plata sin cancelar la orden, `order/voided` u `order/updated` avisan y se consulta el estado del pago. Una devolución parcial (`partially_refunded`) no descuenta puntos.
 - **Privacidad (obligatorio para homologar)**: `store/redact`, `customers/redact` y `customers/data_request`.
 - **App de cliente** (`/app`, formato celular, estilo billetera soleada): registro con verificación de email, puntos por marca y ZIGEME, tarjetas, tiendas adheridas, cupón de bienvenida, canjes y cupones.
 - **¿Olvidaste tu clave?** (clientes y empresas): manda por email un link de un solo uso que vence en 1 hora. No revela si un email está registrado. El link usa el dominio desde el que se pidió (zigeme.com.ar o el de Render); otros dominios se suman con `PUBLIC_HOSTS`.

@@ -38,6 +38,8 @@ const hoyAR = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ }); //
 
 const ESTADO = { active: ['Activa', 'ok'], suspended: ['Suspendida', 'mal'], uninstalled: ['Desinstalada', 'gris'] };
 const PAGO = { prueba: 'Período de prueba', al_dia: 'Al día', debe: 'Debe', sin_cargo: 'Sin cargo' };
+// Los puntos de una venta anulada van tachados: ya se descontaron.
+const puntosVenta = (v, puntos) => (v.status === 'reversed' ? `<s>${nf(puntos)}</s>` : nf(puntos));
 const MOTIVO = { purchase: 'Compra', reversal: 'Venta anulada', redemption: 'Canje', redemption_refund: 'Devolución de canje', birthday: 'Cumpleaños', welcome: 'Bienvenida' };
 const ACCION = {
   login: 'Entró al panel', password: 'Cambió su clave', logout: 'Salió del panel', suspend: 'Suspendió la tienda', reactivate: 'Reactivó la tienda',
@@ -458,7 +460,7 @@ ${socios.map((c) => `<tr><td>${c.person_id ? `<a class="fila" href="/admin/socio
 <tr><th>Fecha</th><th>Origen</th><th>Comprador</th><th class="n">Monto</th><th class="n">Puntos tienda</th><th class="n">Puntos ZIGEME</th><th>Estado</th></tr>
 ${ventas.map((v) => `<tr><td>${fechaHora(v.created_at)}</td><td>${v.origin === 'online' ? 'Online' : 'Carga manual'}${v.platform_order_id ? `<div class="nota">Orden ${esc(v.platform_order_id)}</div>` : ''}</td>
 <td>${v.person_id ? `<a href="/admin/socios/${v.person_id}">${esc(v.persona || v.buyer_email || v.buyer_dni)}</a>` : esc(v.buyer_email || v.buyer_dni || '—')}</td>
-<td class="n">${pesos(v.amount)}</td><td class="n">${nf(v.brand_points)}</td><td class="n">${nf(v.zigeme_points)}</td>
+<td class="n">${pesos(v.amount)}</td><td class="n">${puntosVenta(v, v.brand_points)}</td><td class="n">${puntosVenta(v, v.zigeme_points)}</td>
 <td>${v.status === 'reversed' ? chip('Anulada', 'mal') : v.person_id ? chip('Acreditada', 'ok') : chip('Pendiente de registro', 'gris')}</td></tr>`).join('')
   || '<tr><td colspan="7">Todavía no hay ventas.</td></tr>'}
 </table></div></section>
@@ -533,7 +535,7 @@ ${personas.map((p) => `<tr><td><a class="fila" href="/admin/socios/${p.id}">${es
 <p class="nota">Compras con ese email o DNI que todavía no tienen una persona registrada. Los puntos se acreditan solos cuando se registra con el mismo email o DNI.</p><div class="tabla"><table>
 <tr><th>Fecha</th><th>Tienda</th><th>Email / DNI</th><th class="n">Monto</th><th class="n">Puntos</th><th>Estado</th></tr>
 ${pendientes.map((v) => `<tr><td>${fechaHora(v.created_at)}</td><td><a href="/admin/tiendas/${v.store_id}">${esc(v.tienda)}</a></td><td>${esc(v.buyer_email || '')} ${esc(v.buyer_dni || '')}</td>
-<td class="n">${pesos(v.amount)}</td><td class="n">${nf(v.brand_points)}</td><td>${v.status === 'reversed' ? chip('Anulada', 'mal') : chip('Pendiente', 'gris')}</td></tr>`).join('') || '<tr><td colspan="6">No hay compras pendientes con esos datos.</td></tr>'}
+<td class="n">${pesos(v.amount)}</td><td class="n">${puntosVenta(v, v.brand_points)}</td><td>${v.status === 'reversed' ? chip('Anulada', 'mal') : chip('Pendiente', 'gris')}</td></tr>`).join('') || '<tr><td colspan="6">No hay compras pendientes con esos datos.</td></tr>'}
 </table></div></section>` : ''}`, req.admin));
   }));
 
