@@ -16,6 +16,7 @@ import { claimPendingPurchases } from '../core/ledger.js';
 import { comprasConCuenta } from '../core/cuentas.js';
 import { adminCanjesRoutes } from './adminCanjes.js';
 import { adminCompartidosRoutes } from './adminCompartidos.js';
+import { adminCompradoresRoutes } from './adminCompradores.js';
 import { logoHtml, faviconData } from '../core/marca.js';
 
 const SESSION_HOURS = 8;
@@ -44,7 +45,7 @@ const puntosVenta = (v, puntos) => (v.status === 'reversed' ? `<s>${nf(puntos)}<
 const MOTIVO = { purchase: 'Compra', reversal: 'Venta anulada', redemption: 'Canje', redemption_refund: 'Devolución de canje', birthday: 'Cumpleaños', welcome: 'Bienvenida' };
 const ACCION = {
   login: 'Entró al panel', password: 'Cambió su clave', logout: 'Salió del panel', suspend: 'Suspendió la tienda', reactivate: 'Reactivó la tienda',
-  billing: 'Cambió el pago', impersonate: 'Entró como la tienda', view_person: 'Miró un socio', edit_person: 'Corrigió datos de un socio', send_reset: 'Mandó link para cambiar la clave',
+  billing: 'Cambió el pago', impersonate: 'Entró como la tienda', view_person: 'Miró un socio', view_buyers: 'Miró una lista de compradores', edit_person: 'Corrigió datos de un socio', send_reset: 'Mandó link para cambiar la clave',
   cancel_redemption: 'Anuló un canje y devolvió los puntos', reject_withdrawal: 'Rechazó un arrepentimiento',
 };
 const PLATAFORMA = { tiendanube: 'Tienda Nube', shopify: 'Shopify' };
@@ -58,21 +59,21 @@ function pagoChip(s) {
   return chip(PAGO[s.billing_status] || s.billing_status, 'gris');
 }
 
-// Compras de personas con cuenta: un bloque por período, con barra y detalle.
-function bloqueCuentas(titulo, d) {
+// Compras de personas con cuenta: un bloque por período, con barra y detalle. Cada fila abre la lista de esas personas.
+function bloqueCuentas(titulo, d, link) {
   if (!d.compras) return `<div class="cta"><h3>${titulo}</h3><p class="nota">Todavía no hay compras en este período.</p></div>`;
-  const filas = [['ya', 'Ya tenían cuenta al comprar', d.yaTenian, d.pct.yaTenian],
-    ['desp', 'Compraron y después crearon la cuenta', d.despues, d.pct.despues],
-    ['sin', 'Todavía sin cuenta', d.sinCuenta, d.pct.sinCuenta]];
+  const filas = [['ya', 'Ya tenían cuenta al comprar', d.yaTenian, d.pct.yaTenian, 'ya'],
+    ['desp', 'Compraron y después crearon la cuenta', d.despues, d.pct.despues, 'despues'],
+    ['sin', 'Todavía sin cuenta', d.sinCuenta, d.pct.sinCuenta, 'sin']];
   return `<div class="cta"><h3>${titulo}</h3>
 <p class="grande"><b>${d.pct.conCuenta}%</b> ${nf(d.conCuenta)} de ${nf(d.compras)} compra${d.compras === 1 ? '' : 's'}</p>
 <div class="barra" aria-hidden="true">${filas.filter((f) => f[2]).map((f) => `<i class="${f[0]}" style="flex-grow:${f[2]}" title="${f[1]}: ${nf(f[2])} (${f[3]}%)"></i>`).join('')}</div>
-<table class="ley">${filas.map((f) => `<tr><td><i class="${f[0]}"></i>${f[1]}</td><td class="n">${nf(f[2])}</td><td class="n">${f[3]}%</td></tr>`).join('')}</table>
+<table class="ley">${filas.map((f) => `<tr><td><i class="${f[0]}"></i>${f[2] ? `<a href="${link}&amp;grupo=${f[4]}">${f[1]}</a>` : f[1]}</td><td class="n">${nf(f[2])}</td><td class="n">${f[3]}%</td></tr>`).join('')}</table>
 <p class="nota">En personas: ${nf(d.personasConCuenta)} de ${nf(d.personas)} compradores tienen cuenta.${d.sinDatos ? ` Hay ${nf(d.sinDatos)} compra${d.sinDatos === 1 ? '' : 's'} sin datos del comprador, contada${d.sinDatos === 1 ? '' : 's'} como sin cuenta.` : ''}</p></div>`;
 }
-const seccionCuentas = (c, desde) => `<section><h2>Compras de personas con cuenta ZIGEME</h2>
-<p class="nota" style="margin-top:-6px">Del 100% de las compras, cuántas son de alguien que tiene cuenta en la app. Cuenta ventas online y cargadas a mano, sin las anuladas.</p>
-<div class="dos">${bloqueCuentas('Este mes', c.mes)}${bloqueCuentas(desde, c.total)}</div></section>`;
+const seccionCuentas = (c, desde, tienda = '') => `<section><h2>Compras de personas con cuenta ZIGEME</h2>
+<p class="nota" style="margin-top:-6px">Del 100% de las compras, cuántas son de alguien que tiene cuenta en la app. Cuenta ventas online y cargadas a mano, sin las anuladas. Tocá un grupo para ver quiénes son.</p>
+<div class="dos">${bloqueCuentas('Este mes', c.mes, `/admin/compradores?tienda=${tienda}&amp;periodo=mes`)}${bloqueCuentas(desde, c.total, `/admin/compradores?tienda=${tienda}&amp;periodo=total`)}</div></section>`;
 
 function layout(title, body, admin) {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8">
@@ -402,7 +403,7 @@ ${suspendida ? `<div class="aviso"><b>Suspendida el ${fechaHora(s.suspended_at)}
 <div class="kpi"><span>Último aviso de ${PLATAFORMA[s.platform] || 'la plataforma'}</span><b style="font-size:16px">${fechaHora(k.ultimo_aviso)}</b>${k.avisos_con_error ? `<span class="menos">${k.avisos_con_error} con error</span>` : ''}</div>
 </div>
 
-${seccionCuentas(cuentas.general, `Desde que instaló ZIGEME (${fecha(s.installed_at)})`)}
+${seccionCuentas(cuentas.general, `Desde que instaló ZIGEME (${fecha(s.installed_at)})`, s.id)}
 
 <div class="dos">
 <section><h2>Soporte</h2>
@@ -662,6 +663,7 @@ ${rows.map((a) => `<tr><td>${fechaHora(a.created_at)}</td><td>${esc(a.admin_emai
 
   adminCanjesRoutes(r, { pool, adapterFor, mailer, log, config, layout, requireAdmin, audit });
   adminCompartidosRoutes(r, { pool, layout, requireAdmin });
+  adminCompradoresRoutes(r, { pool, layout, requireAdmin, audit });
 
   return r;
 }
