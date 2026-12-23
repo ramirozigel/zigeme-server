@@ -24,7 +24,6 @@ test('panel de administrador: entrada, tiendas, suspensión, soporte y socios', 
   const mailer = {
     testMode: false,
     async sendAdminCode(to, code) { enviados.push({ to, code }) },
-    async sendAdminPasswordLink(to, link) { enviados.push({ to, link }) },
     async sendEmailChanged(to, nuevo) { enviados.push({ to, nuevo }) },
     async sendReset(to, link) { enviados.push({ to, reset: link }) },
   };
@@ -50,28 +49,20 @@ test('panel de administrador: entrada, tiendas, suspensión, soporte y socios', 
     // Sin sesión, manda a la entrada.
     assert.equal((await get('/admin')).headers.get('location'), '/admin/entrar');
 
-    // Un email que no es de administrador no recibe nada (y la respuesta es la misma).
-    await post('/admin/clave/pedir', { email: 'intruso@mail.com' });
-    await post('/admin/clave/pedir', { email: 'Rami@zigeme.test' });
+    // Un email que no es de administrador no recibe código, y la pantalla es la misma.
+    const intruso = await post('/admin/entrar', { email: 'intruso@mail.com' });
+    const textoIntruso = await intruso.text();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(enviados.length, 0);
+    // Formulario de otro sitio: rechazado.
+    assert.equal((await post('/admin/entrar', { email: 'rami@zigeme.test' }, { origin: 'https://otro.com' })).status, 403);
+    // La clave ya no existe: el link viejo lleva a la entrada.
+    assert.equal((await get('/admin/clave')).headers.get('location'), '/admin/entrar');
+    const paso1 = await post('/admin/entrar', { email: 'Rami@zigeme.test' });
+    assert.equal(paso1.status, intruso.status);
+    assert.equal(await paso1.text(), textoIntruso);
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(enviados.length, 1);
-    const linkClave = enviados[0].link;
-    assert.match(linkClave, /\/admin\/clave\?t=/);
-    const t = new URL(linkClave).searchParams.get('t');
-
-    // Formulario de otro sitio: rechazado.
-    assert.equal((await post('/admin/clave', { t, password: 'una-clave-larga', password2: 'una-clave-larga' }, { origin: 'https://otro.com' })).status, 403);
-    assert.equal((await post('/admin/clave', { t, password: 'corta', password2: 'corta' })).status, 400);
-    assert.equal((await post('/admin/clave', { t, password: 'una-clave-larga', password2: 'una-clave-larga' })).status, 200);
-    // El link sirve una sola vez.
-    assert.equal((await post('/admin/clave', { t, password: 'otra-clave-larga', password2: 'otra-clave-larga' })).status, 400);
-
-    // Clave mal: no entra. Clave bien: pide el código.
-    assert.equal((await post('/admin/entrar', { email: 'rami@zigeme.test', password: 'equivocada!!' })).status, 401);
-    assert.equal((await post('/admin/entrar', { email: 'intruso@mail.com', password: 'una-clave-larga' })).status, 401);
-    const paso1 = await post('/admin/entrar', { email: 'rami@zigeme.test', password: 'una-clave-larga' });
-    assert.equal(paso1.status, 200);
-    assert.match(await paso1.text(), /Revisá tu email/);
     const { code } = enviados.at(-1);
     assert.match(code, /^\d{6}$/);
     assert.equal((await post('/admin/codigo', { code: code === '000000' ? '111111' : '000000' })).status, 401);
@@ -81,6 +72,13 @@ test('panel de administrador: entrada, tiendas, suspensión, soporte y socios', 
     const paso2 = await post('/admin/codigo', { code });
     assert.equal(paso2.status, 303);
     assert.ok(cookies.zg_admin);
+    // El código sirve una sola vez.
+    const { rows: [usado] } = await pool.query(`SELECT used_at FROM admin_codes ORDER BY id DESC LIMIT 1`);
+    assert.ok(usado.used_at);
+    // Pedir otro enseguida no manda nada (máximo uno por minuto).
+    await post('/admin/entrar', { email: 'rami@zigeme.test' });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(enviados.length, 1);
 
     // Datos: una tienda con una venta de una persona registrada y otra pendiente.
     const { rows: [c] } = await pool.query(`INSERT INTO companies (name, email) VALUES ('Morph SA','morph@demo.com') RETURNING id`);
@@ -132,7 +130,7 @@ test('panel de administrador: entrada, tiendas, suspensión, soporte y socios', 
 
     // Registro completo.
     const { rows: acciones } = await pool.query(`SELECT action FROM admin_audit ORDER BY id`);
-    assert.deepEqual(acciones.map((a) => a.action), ['password', 'login', 'view_person', 'billing', 'suspend', 'impersonate', 'reactivate']);
+    assert.deepEqual(acciones.map((a) => a.action), ['login', 'view_person', 'billing', 'suspend', 'impersonate', 'reactivate']);
 
     // Corregir datos de un socio: DNI mal cargado, con una compra pendiente con el DNI correcto.
     await recordSale(pool, store, { origin: 'manual', dni: '30999888', total: 30000, currency: 'ARS' });
