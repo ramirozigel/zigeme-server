@@ -2,7 +2,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { upsertStore, findStore, storeForAdapter, recordSale, reverseSale, hasCreditedSale } from '../core/ledger.js';
-import { sign, verify, readCookie } from '../core/auth.js';
+import { sign, verify } from '../core/auth.js';
 import { enSegundoPlano } from '../core/background.js';
 import { REFUND_EVENTS } from '../platforms/tiendanube.js';
 
@@ -34,11 +34,11 @@ export function tiendanubeRoutes({ pool, tn, config, log }) {
           `UPDATE stores SET name = COALESCE($2, name), url = COALESCE($3, url) WHERE id = $1 RETURNING *`,
           [store.id, info.name, info.url]);
         store = rows[0];
-        // Empresa dueña: la que pidió vincular (state firmado), o la de la sesión abierta en este navegador,
-        // o la que ya tenía la tienda; si no hay ninguna, se crea una empresa nueva.
+        // Empresa dueña: la que pidió vincular con "Vincular otra tienda" (state firmado) o la que ya tenía
+        // la tienda; si no hay ninguna, se crea una empresa nueva. La sesión abierta en este navegador no
+        // cuenta: una agencia puede instalar ZIGEME en tiendas de clientes distintos desde la misma compu.
         const fromState = verify(config.sessionSecret, req.query.state)?.companyId;
-        const fromCookie = verify(config.sessionSecret, readCookie(req, 'zg_panel'))?.companyId;
-        const companyId = fromState || store.company_id || fromCookie;
+        const companyId = fromState || store.company_id;
         if (companyId && companyId !== store.company_id) {
           await pool.query(`UPDATE stores SET company_id = $2 WHERE id = $1`, [store.id, companyId]);
           store.company_id = companyId;
