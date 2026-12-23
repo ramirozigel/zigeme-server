@@ -15,6 +15,7 @@ import { baseUrlFor, crearLinkDeClave, RESET_TTL_MIN } from './password.js';
 import { claimPendingPurchases } from '../core/ledger.js';
 import { comprasConCuenta } from '../core/cuentas.js';
 import { adminCanjesRoutes } from './adminCanjes.js';
+import { adminCompartidosRoutes } from './adminCompartidos.js';
 import { logoHtml, faviconData } from '../core/marca.js';
 
 const SESSION_HOURS = 8;
@@ -116,6 +117,7 @@ button.peligro{background:var(--coral)}button.sol,.btn.sol{background:var(--amar
 <header><span class="logo">${logoHtml({ size: 22, oscuro: true })} <i>ADMIN</i></span>${admin ? `<nav>
 <a href="/admin" class="${title === 'Tiendas' ? 'on' : ''}">Tiendas</a>
 <a href="/admin/socios" class="${title === 'Socios' ? 'on' : ''}">Socios</a>
+<a href="/admin/compartidos" class="${title === 'Clientes en común' ? 'on' : ''}">Clientes en común</a>
 <a href="/admin/canjes" class="${title === 'Canjes' ? 'on' : ''}">Canjes</a>
 <a href="/admin/arrepentimientos" class="${title === 'Arrepentimientos' ? 'on' : ''}">Arrepentimientos</a>
 <a href="/admin/registro" class="${title === 'Registro' ? 'on' : ''}">Registro</a></nav>
@@ -394,7 +396,7 @@ ${suspendida ? `<div class="aviso"><b>Suspendida el ${fechaHora(s.suspended_at)}
 <div class="kpis">
 <div class="kpi sol"><span>Ventas con puntos (30 días)</span><b>${pesos(k.ventas30)}</b></div>
 <div class="kpi"><span>Ventas totales</span><b>${pesos(k.ventas)}</b></div>
-<div class="kpi"><span>Compradores</span><b>${nf(k.compradores)}</b><span>${nf(k.registrados)} con cuenta ZIGEME</span></div>
+<div class="kpi"><span>Compradores</span><b>${nf(k.compradores)}</b><span>${nf(k.registrados)} con cuenta ZIGEME</span><br><a class="nota" href="/admin/compartidos?tienda=${s.id}">En común con otras marcas</a></div>
 <div class="kpi"><span>Puntos de la tienda en circulación</span><b>${nf(k.puntos)}</b></div>
 <div class="kpi"><span>Canjes</span><b>${nf(k.canjes)}</b></div>
 <div class="kpi"><span>Último aviso de ${PLATAFORMA[s.platform] || 'la plataforma'}</span><b style="font-size:16px">${fechaHora(k.ultimo_aviso)}</b>${k.avisos_con_error ? `<span class="menos">${k.avisos_con_error} con error</span>` : ''}</div>
@@ -659,6 +661,7 @@ ${rows.map((a) => `<tr><td>${fechaHora(a.created_at)}</td><td>${esc(a.admin_emai
   }));
 
   adminCanjesRoutes(r, { pool, adapterFor, mailer, log, config, layout, requireAdmin, audit });
+  adminCompartidosRoutes(r, { pool, layout, requireAdmin });
 
   return r;
 }
