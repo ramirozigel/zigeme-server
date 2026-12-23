@@ -471,7 +471,8 @@ function setCToken(t) {
   if (soporte) { if (!t) { soporte = false; try { sessionStorage.removeItem('zg_soporte') } catch (e) {} } return }
   try { t ? localStorage.setItem('zg_ctoken', t) : localStorage.removeItem('zg_ctoken') } catch (e) {}
 }
-function clogout() { setCToken(null); C = null; SD = {}; ui = { ...ui, role: 'comercio', authTab: 'login', storeId: null, sview: 'resumen', err: '' }; render() }
+async function entrarEmpresa(t) { setCToken(t); await loadCompany(); ui.cemail = ui.cempresas = null }
+function clogout() { ui.cemail = ui.cempresas = ui.caccess = null; setCToken(null); C = null; SD = {}; ui = { ...ui, role: 'comercio', authTab: 'login', storeId: null, sview: 'resumen', err: '' }; render() }
 async function loadCompany() {
   C = await api('/company/me');
   C.tiendas = C.tiendas.map(t => ({ ...t, id: Number(t.id) }));
@@ -675,13 +676,10 @@ function viewAuth() {
     ${ui.testLink ? `<p class="note small"><b>Modo prueba:</b> todavía no enviamos emails. <a class="lnk" href="${esc(ui.testLink)}">Abrí este link</a> para elegir la clave.</p>` : ''}
     <button class="btn pri" data-act="backLogin">Volver a entrar</button>`;
   else if (ui.authTab === 'forgot') box = `
-    ${roleTabs()}
     <h2>¿Olvidaste tu clave?</h2>
-    <p class="muted small">${ui.role === 'comercio' ? 'Poné el email con el que entrás al panel' : 'Poné tu DNI o tu email'} y te mandamos un link para elegir una clave nueva.</p>
+    <p class="muted small">Poné tu DNI o tu email y te mandamos un link para elegir una clave nueva.</p>
     <form class="stack" data-form="forgot">
-      ${ui.role === 'comercio'
-        ? '<label class="f">Email de la empresa<input name="id" type="email" required autocomplete="username"></label>'
-        : '<label class="f">DNI o email<input name="id" required autocomplete="username"></label>'}
+      <label class="f">DNI o email<input name="id" required autocomplete="username"></label>
       ${err}
       <button class="btn pri" ${ui.busy ? 'disabled' : ''}>Mandarme el link</button>
     </form>`;
@@ -710,15 +708,22 @@ function viewAuth() {
     </form>`;
   else if (ui.role === 'comercio') box = `
     ${roleTabs()}
-    <form class="stack" data-form="clogin">
-      <label class="f">Email de la empresa<input name="email" type="email" required autocomplete="username"></label>
-      <label class="f">Clave<input name="password" type="password" required autocomplete="current-password"></label>
+    ${ui.cempresas ? `<h3>¿A cuál querés entrar?</h3>
+    <div class="list">${ui.cempresas.map((c, i) => `<button class="li" data-act="pickEmpresa" data-v="${i}" style="padding:12px;grid-template-columns:1fr auto"><div><b>${esc(c.name)}</b><span class="s">${esc(c.tiendas || '')}</span></div><strong>›</strong></button>`).join('')}</div>`
+    : ui.cemail ? `<form class="stack" data-form="ccode">
+      <p class="muted small">Si <b>${esc(ui.cemail)}</b> es el email de una tienda con ZIGEME, te llega un código de 6 números. Vence en 10 minutos. Si no lo ves, buscalo en spam.</p>
+      <label class="f">Código<input name="code" inputmode="numeric" maxlength="7" required autocomplete="one-time-code"></label>
+      <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="remember" ${ui.cremember ? 'checked' : ''} style="width:20px;height:20px;flex:0 0 auto"> Mantenerme conectado por 30 días en este dispositivo</label>
       ${err}
       <button class="btn pri" ${ui.busy ? 'disabled' : ''}>Entrar al panel</button>
-      <button type="button" class="btn ghost sm" data-act="forgot" style="align-self:flex-start;padding-left:0">¿Olvidaste tu clave?</button>
-    </form>
+      <div class="row"><button type="button" class="btn ghost sm" data-act="cresend">Mandar otro código</button><button type="button" class="btn ghost sm" data-act="cotro">Usar otro email</button></div>
+    </form>` : `<form class="stack" data-form="clogin">
+      <label class="f">Email de tu tienda <span class="h">El que tenés en Tienda Nube, salvo que lo hayas cambiado</span><input name="email" type="email" required autocomplete="email"></label>
+      ${err}
+      <button class="btn pri" ${ui.busy ? 'disabled' : ''}>Mandarme un código</button>
+    </form>`}
     <a class="btn" href="/tiendanube/install" style="text-decoration:none;text-align:center">Entrar con mi Tienda Nube</a>
-    <p class="small muted">¿Todavía no tenés email y clave? Tocá <b>Entrar con mi Tienda Nube</b>: te pide entrar a tu admin de Tienda Nube y te trae al panel. Después, en la pestaña <b>Tienda</b>, creás tu email y clave para entrar directo.</p>`;
+    <p class="small muted">No necesitás clave: te mandamos un código de un solo uso. Si no te llega, tocá <b>Entrar con mi Tienda Nube</b>.</p>`;
   else box = `
     ${roleTabs()}
     <form class="stack" data-form="login">
@@ -1165,16 +1170,20 @@ function sTienda(st) {
     <p class="small muted">Tu cuenta de empresa administra ${C.tiendas.length} tienda${C.tiendas.length === 1 ? '' : 's'}. Para sumar otra, iniciá sesión en el admin de esa tienda de Tienda Nube y tocá el botón.</p>
     <button class="btn sm pri" style="justify-self:start" data-act="addStore">+ Vincular otra tienda</button>
   </div>
-  <form class="card" data-form="credentials">
-    <h3>${e.hasPassword ? 'Tu acceso' : 'Creá tu acceso'}</h3>
-    <p class="small muted">${e.hasPassword ? `Entrás con <b>${esc(e.loginEmail)}</b>. Podés cambiar el email o la clave.` : 'Con un email y una clave entrás directo a este panel, sin pasar por Tienda Nube.'}</p>
+  ${ui.caccess ? `<form class="card" data-form="accessCode">
+    <h3>Confirmá tu email nuevo</h3>
+    <p class="small muted">Mandamos un código a <b>${esc(ui.caccess)}</b>. Hasta que lo confirmes, seguís entrando con el email anterior.</p>
+    <label class="f">Código<input name="code" inputmode="numeric" maxlength="7" required autocomplete="one-time-code"></label>
+    <div class="row"><button type="button" class="btn ghost" data-act="noAccess">Cancelar</button><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Confirmar</button></div>
+  </form>` : `<form class="card" data-form="access">
+    <h3>Tu acceso</h3>
+    <p class="small muted">${e.accessEmail ? `Entrás con <b>${esc(e.accessEmail)}</b>: te mandamos un código de un solo uso, sin clave.` : 'Cargá un email para entrar con un código, sin pasar por Tienda Nube.'}</p>
     <div class="row">
       <label class="f">Nombre de la empresa<input name="name" value="${esc(e.name || '')}"></label>
-      <label class="f">Email<input name="email" type="email" required value="${esc(e.loginEmail || e.email || '')}" autocomplete="username"></label>
-      <label class="f">Clave <span class="h">Mínimo 8 caracteres</span><input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+      <label class="f">Email para entrar<input name="email" type="email" required value="${esc(e.accessEmail || '')}" autocomplete="email"></label>
     </div>
-    <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar acceso</button></div>
-  </form>
+    <div class="row"><button class="btn pri" ${ui.busy ? 'disabled' : ''}>Guardar</button></div>
+  </form>`}
   ${helpCard('comercio')}
   ${themePicker()}
   ${helpLinks()}
@@ -1281,6 +1290,10 @@ const acts = {
   salirSoporte() { soporte = false; try { sessionStorage.removeItem('zg_soporte') } catch (e) {} location.href = '/admin' },
   addStore() { run(async () => { const d = await api('/company/link', { method: 'POST' }); location.href = d.url }) },
   authTab(v) { ui.authTab = v; ui.err = ''; render() },
+  pickEmpresa(v) { run(() => entrarEmpresa(ui.cempresas[Number(v)].token)) },
+  cresend() { run(async () => { await api('/company/code', { method: 'POST', body: JSON.stringify({ email: ui.cemail }) }); toastLater('Si pasó más de un minuto, te mandamos otro código') }) },
+  cotro() { ui.cemail = null; ui.err = ''; render() },
+  noAccess() { ui.caccess = null; ui.err = ''; render() },
   backLogin() { ui.authTab = 'login'; ui.err = ''; ui.forgotSent = false; ui.testLink = null; render() },
   forgot() { ui.authTab = 'forgot'; ui.err = ''; ui.forgotSent = false; ui.testLink = null; render(); toTop() },
   tab(v) { ui.tab = v; ui.brandId = null; render(); toTop() },
@@ -1333,7 +1346,12 @@ document.addEventListener('change', async e => {
 });
 const toastLater = m => setTimeout(() => toast(m), 0);
 const forms = {
-  async clogin(f) { const d = await api('/company/sessions', { method: 'POST', body: JSON.stringify({ email: f.email.value, password: f.password.value }) }); setCToken(d.token); await loadCompany() },
+  async clogin(f) { const email = f.email.value.trim(); await api('/company/code', { method: 'POST', body: JSON.stringify({ email }) }); ui.cemail = email },
+  async ccode(f) {
+    ui.cremember = f.remember.checked;
+    const d = await api('/company/sessions', { method: 'POST', body: JSON.stringify({ email: ui.cemail, code: f.code.value, remember: ui.cremember }) });
+    if (d.empresas.length > 1) ui.cempresas = d.empresas; else await entrarEmpresa(d.empresas[0].token);
+  },
   async sale(f) {
     const d = await api(`/company/stores/${ui.storeId}/sales`, { method: 'POST', body: JSON.stringify({ email: f.email.value, dni: f.dni.value, amount: f.amount.value }) });
     await loadStoreData(); toastLater(d.pendiente ? 'Venta cargada. Los puntos quedan pendientes hasta que el cliente se registre.' : 'Venta cargada y puntos acreditados');
@@ -1367,17 +1385,20 @@ const forms = {
     await api(`/company/stores/${ui.storeId}/rewards`, { method: 'POST', body: JSON.stringify({ title: f.title.value, cost: f.cost.value, type: f.type.value, value: f.value.value, validDays: f.validDays.value }) });
     await loadStoreData(); toastLater('Premio agregado');
   },
-  async credentials(f) { await api('/company/credentials', { method: 'POST', body: JSON.stringify({ name: f.name.value, email: f.email.value, password: f.password.value }) }); await loadCompany(); toastLater('Acceso guardado. Ya podés entrar con tu email y clave.') },
+  async access(f) {
+    const d = await api('/company/access', { method: 'POST', body: JSON.stringify({ name: f.name.value, email: f.email.value }) });
+    ui.caccess = d.confirmar || null; await loadCompany(); if (!d.confirmar) toastLater('Guardado');
+  },
+  async accessCode(f) { const d = await api('/company/access/confirm', { method: 'POST', body: JSON.stringify({ code: f.code.value }) }); ui.caccess = null; await loadCompany(); toastLater(`Listo. Ahora entrás con ${esc(d.email)}`) },
   async forgot(f) {
-    const d = await api('/password/forgot', { method: 'POST', body: JSON.stringify({ kind: ui.role === 'comercio' ? 'company' : 'person', id: f.id.value }) });
+    const d = await api('/password/forgot', { method: 'POST', body: JSON.stringify({ id: f.id.value }) });
     ui.forgotSent = true; ui.testLink = d.testLink || null;
   },
   async reset(f) {
     if (f.password.value !== f.password2.value) throw new Error('Las dos claves no coinciden');
     const d = await api('/password/reset', { method: 'POST', body: JSON.stringify({ token: ui.resetToken, password: f.password.value }) });
     ui.resetToken = null; ui.authTab = 'login';
-    if (d.kind === 'company') { ui.role = 'comercio'; setCToken(d.token); await loadCompany() }
-    else { ui.role = 'cliente'; setToken(d.token); await loadAll() }
+    ui.role = 'cliente'; setToken(d.token); await loadAll();
     toastLater('¡Listo! Guardamos tu clave nueva');
   },
   async login(f) { const d = await api('/sessions', { method: 'POST', body: JSON.stringify({ id: f.id.value, password: f.password.value }) }); setToken(d.token); await loadAll() },
@@ -1429,7 +1450,13 @@ addEventListener('hashchange', () => { if (readResetLink()) render() });
   } else if (m) {
     // Entrada desde "Mis aplicaciones" de Tienda Nube: la instalación dejó una sesión del comercio.
     ui.role = 'comercio'; if (m[1]) ui.storeId = Number(m[1]);
-    try { const d = await api('/company/from-panel', { method: 'POST' }); setCToken(d.token) } catch (e) {}
+    try {
+      const d = await api('/company/from-panel', { method: 'POST' });
+      // Si ya estaba conectado a esa empresa por más tiempo (30 días), se conserva esa sesión.
+      const datos = (t) => { try { return JSON.parse(atob(t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))) } catch (e) { return {} } };
+      const a = datos(ctoken || ''), n = datos(d.token);
+      if (!(a.companyId === n.companyId && a.exp > n.exp)) setCToken(d.token);
+    } catch (e) {}
     history.replaceState(null, '', location.pathname);
   } else if (token && abrirDesdeAviso(location.hash)) {
     // Tocó una notificación con la app cerrada.

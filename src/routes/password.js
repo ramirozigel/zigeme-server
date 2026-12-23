@@ -1,5 +1,5 @@
-// "¿Olvidaste tu clave?" para clientes (app) y empresas (panel).
-// 1) POST /api/password/forgot { kind: 'person'|'company', id }  → manda un link por email.
+// "¿Olvidaste tu clave?" para clientes (app). Los comercios no tienen clave: entran con un código por email (ver company.js).
+// 1) POST /api/password/forgot { id }  → manda un link por email.
 //    Siempre responde lo mismo, exista o no la cuenta (no revela qué emails están registrados).
 // 2) POST /api/password/reset { token, password } → cambia la clave y deja la sesión iniciada.
 // El link vence en 1 hora y sirve una sola vez. En la base se guarda solo el hash del token.
@@ -12,7 +12,6 @@ import { enSegundoPlano } from '../core/background.js';
 
 export const RESET_TTL_MIN = 60;
 const PERSON_TTL = 30 * 86400;
-const COMPANY_TTL = 7 * 86400;
 const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 
 // Dominios desde los que se puede armar el link. Si el pedido llega con otro "Host"
@@ -56,15 +55,8 @@ export function passwordRoutes({ pool, config, mailer, log = console }) {
     res.status(e.status || 500).json({ error: e.status ? e.message : 'Error inesperado' });
   });
 
-  async function findAccount(kind, id) {
+  async function findAccount(id) {
     const raw = String(id || '').trim();
-    if (kind === 'company') {
-      const email = normalizarEmail(raw);
-      if (!email) return null;
-      const { rows: [c] } = await pool.query(
-        `SELECT id, login_email AS email FROM companies WHERE login_email = $1 AND password_hash IS NOT NULL`, [email]);
-      return c || null;
-    }
     const email = raw.includes('@') ? normalizarEmail(raw) : null;
     const dni = email ? null : normalizarDni(raw);
     if (!email && !dni) return null;
@@ -73,19 +65,18 @@ export function passwordRoutes({ pool, config, mailer, log = console }) {
   }
 
   r.post('/forgot', wrap(async (req, res) => {
-    const kind = req.body.kind === 'company' ? 'company' : 'person';
-    if (!String(req.body.id || '').trim()) throw httpError(400, kind === 'company' ? 'Poné tu email' : 'Poné tu DNI o tu email');
+    if (!String(req.body.id || '').trim()) throw httpError(400, 'Poné tu DNI o tu email');
     const done = { ok: true };
-    const acc = await findAccount(kind, req.body.id);
+    const acc = await findAccount(req.body.id);
     if (!acc) return res.json(done);
 
     // Para no llenar la casilla: si ya se mandó un link hace menos de 1 minuto, no se manda otro.
     const { rows: [recent] } = await pool.query(
-      `SELECT 1 FROM password_resets WHERE kind = $1 AND account_id = $2 AND created_at > now() - interval '1 minute'`,
-      [kind, acc.id]);
+      `SELECT 1 FROM password_resets WHERE kind = 'person' AND account_id = $1 AND created_at > now() - interval '1 minute'`,
+      [acc.id]);
     if (recent) return res.json(done);
 
-    const link = await crearLinkDeClave(pool, kind, acc.id, baseUrlFor(req, config));
+    const link = await crearLinkDeClave(pool, 'person', acc.id, baseUrlFor(req, config));
 
     if (mailer.testMode) return res.json({ ...done, ...(await mailer.sendReset(acc.email, link, RESET_TTL_MIN)) });
     // Se manda sin esperar, para que la respuesta tarde lo mismo exista o no la cuenta.
@@ -99,14 +90,10 @@ export function passwordRoutes({ pool, config, mailer, log = console }) {
     // Se marca como usado en el mismo paso: si se usa dos veces a la vez, solo una funciona.
     const { rows: [t] } = await pool.query(
       `UPDATE password_resets SET used_at = now()
-       WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-       RETURNING kind, account_id`, [hashToken(token || '')]);
+       WHERE token_hash = $1 AND kind = 'person' AND used_at IS NULL AND expires_at > now()
+       RETURNING account_id`, [hashToken(token || '')]);
     if (!t) throw httpError(400, 'El link venció o ya se usó. Pedí uno nuevo.');
     const hash = await hashPassword(String(password));
-    if (t.kind === 'company') {
-      await pool.query(`UPDATE companies SET password_hash = $2 WHERE id = $1`, [t.account_id, hash]);
-      return res.json({ kind: 'company', token: sign(config.sessionSecret, { companyId: Number(t.account_id), kind: 'company' }, COMPANY_TTL) });
-    }
     await pool.query(`UPDATE people SET password_hash = $2 WHERE id = $1`, [t.account_id, hash]);
     res.json({ kind: 'person', token: sign(config.sessionSecret, { personId: t.account_id }, PERSON_TTL) });
   }));

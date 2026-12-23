@@ -375,3 +375,17 @@ ALTER TABLE rewards ALTER COLUMN announced_at DROP DEFAULT;
 ALTER TABLE stamp_programs ADD COLUMN IF NOT EXISTS announced_at TIMESTAMPTZ DEFAULT now();
 ALTER TABLE stamp_programs ALTER COLUMN announced_at DROP DEFAULT;
 ALTER TABLE stores ADD COLUMN IF NOT EXISTS last_promo_at TIMESTAMPTZ;
+
+-- v15: los comercios entran con un código de un solo uso que llega por email (sin clave).
+-- company_id solo se completa cuando el código confirma un cambio de email.
+CREATE TABLE IF NOT EXISTS company_codes (
+  id          BIGSERIAL PRIMARY KEY,
+  company_id  BIGINT REFERENCES companies(id),
+  email       TEXT NOT NULL,
+  code_hash   TEXT NOT NULL,
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  used_at     TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS company_codes_idx ON company_codes (email, created_at);

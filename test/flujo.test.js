@@ -145,9 +145,6 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
     const ca = { authorization: `Bearer ${ct}`, 'content-type': 'application/json' };
     const noAuth = await fetch(`${base}/api/company/me`, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(noAuth.status, 401); // un token de cliente no sirve para el panel
-    assert.equal((await fetch(`${base}/api/company/credentials`, { method: 'POST', headers: ca, body: JSON.stringify({ name: 'Empresa Demo', email: 'Empresa@Demo.com', password: 'clave-empresa' }) })).status, 200);
-    const cl = await fetch(`${base}/api/company/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'empresa@demo.com', password: 'clave-empresa' }) });
-    assert.equal(cl.status, 200);
     const { url: linkUrl } = await (await fetch(`${base}/api/company/link`, { method: 'POST', headers: ca })).json();
     const toTn = await fetch(base + linkUrl, { redirect: 'manual' });
     const state = new URL(toTn.headers.get('location')).searchParams.get('state');
@@ -155,7 +152,7 @@ test('instalar, vender, registrarse y canjear', { skip: !url && 'sin TEST_DATABA
     assert.equal(inst2.status, 302);
     const me2 = await (await fetch(`${base}/api/company/me`, { headers: ca })).json();
     assert.deepEqual(me2.tiendas.map((t) => t.name), ['Tienda Demo', 'Segunda Tienda']);
-    assert.equal(me2.empresa.loginEmail, 'empresa@demo.com');
+    assert.equal(me2.empresa.accessEmail, 'demo@x.com');
     const sid = me2.tiendas[0].id;
     const sum = await (await fetch(`${base}/api/company/stores/${sid}/summary`, { headers: ca })).json();
     assert.equal(sum.indicadores.canjes, 1);

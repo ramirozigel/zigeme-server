@@ -29,6 +29,21 @@ export function createMailer({ apiKey, from, fetchImpl = fetch }) {
         `Pediste cambiar tu clave de ZIGEME. Entrá a este link para elegir una nueva (vence en ${minutes} minutos y sirve una sola vez):\n\n${link}\n\nSi no lo pediste, ignorá este mensaje: tu clave sigue siendo la misma.`,
         resetHtml(link, minutes));
     },
+    // Comercios: código para entrar al panel. En modo prueba queda solo en los registros del servidor,
+    // porque mostrarlo en pantalla dejaría entrar a cualquiera que sepa el email.
+    async sendCompanyCode(to, code, minutes) {
+      if (testMode) { console.warn(`[comercio] Código para ${to}: ${code}`); return {}; }
+      return send(to, `Tu código para entrar a ZIGEME: ${code}`,
+        `Tu código para entrar al panel de tu tienda en ZIGEME es ${code}. Vence en ${minutes} minutos y sirve una sola vez.\n\nNo se lo pases a nadie. Si no lo pediste, ignorá este mensaje.`,
+        companyCodeHtml(code, minutes));
+    },
+    async sendBienvenidaComercio(to, { tienda, link, soporte }) {
+      if (testMode) { console.warn(`[comercio] Bienvenida a ${to}`); return {}; }
+      const nombre = tienda || 'tu tienda';
+      return send(to, 'Ya instalaste ZIGEME: así entrás a tu panel',
+        `ZIGEME ya está instalada en ${nombre}.\n\nPara entrar a tu panel:\n1. Abrí ${link}\n2. Elegí "Soy comercio" y poné este email: ${to}\n3. Te mandamos un código de un solo uso. No necesitás clave.\n\nTambién podés entrar desde Mis aplicaciones en Tienda Nube.\n\n¿Dudas? Escribinos a ${soporte}.`,
+        bienvenidaHtml(nombre, to, link, soporte), soporte);
+    },
     // Panel de administrador: código de entrada y link para crear la clave.
     // En modo prueba NO se muestran en pantalla: quedan solo en los registros del servidor.
     async sendAdminCode(to, code) {
@@ -135,6 +150,21 @@ function resetHtml(link, minutes) {
 <tr><td style="padding:22px 0" align="center"><a href="${l}" style="display:inline-block;background:#ffcf3f;color:#22264b;border-radius:12px;padding:14px 26px;font-size:16px;font-weight:800;text-decoration:none">Elegir clave nueva</a></td></tr>
 <tr><td style="font-size:14px;color:#74789a">El link vence en ${Number(minutes)} minutos y sirve una sola vez. Si no lo pediste, ignorá este mensaje: tu clave sigue siendo la misma.</td></tr>
 <tr><td style="padding-top:14px;font-size:12px;color:#9a9db5;word-break:break-all">Si el botón no funciona, copiá este link: ${l}</td></tr>`);
+}
+
+function companyCodeHtml(code, minutes) {
+  const c = String(code).replace(/[^0-9]/g, '');
+  return shell(`<tr><td style="padding-top:18px;font-size:16px">Tu código para entrar al <b>panel de tu tienda</b> es:</td></tr>
+<tr><td style="padding:18px 0"><div style="background:#ffcf3f;border-radius:12px;padding:16px;text-align:center;font-size:32px;font-weight:800;letter-spacing:.3em;font-family:'Courier New',monospace">${c}</div></td></tr>
+<tr><td style="font-size:14px;color:#74789a">Vence en ${Number(minutes)} minutos y sirve una sola vez. No se lo pases a nadie. Si no lo pediste, ignorá este mensaje.</td></tr>`);
+}
+
+function bienvenidaHtml(tienda, email, link, soporte) {
+  const l = escHtml(link);
+  return shell(`<tr><td style="padding-top:18px;font-size:16px;line-height:1.5"><b>ZIGEME ya está instalada en ${escHtml(tienda)}.</b><br>Para entrar a tu panel no necesitás clave:</td></tr>
+<tr><td style="padding-top:12px;font-size:15px;line-height:1.7">1. Tocá el botón y elegí <b>Soy comercio</b>.<br>2. Poné este email: <b>${escHtml(email)}</b>.<br>3. Te mandamos un código de un solo uso para entrar.</td></tr>
+<tr><td style="padding:22px 0" align="center"><a href="${l}" style="display:inline-block;background:#ffcf3f;color:#22264b;border-radius:12px;padding:14px 26px;font-size:16px;font-weight:800;text-decoration:none">Entrar a mi panel</a></td></tr>
+<tr><td style="font-size:14px;color:#74789a;line-height:1.5">También podés entrar desde Mis aplicaciones en Tienda Nube. ¿Dudas? Escribinos a ${escHtml(soporte)}.</td></tr>`);
 }
 
 function adminCodeHtml(code) {
