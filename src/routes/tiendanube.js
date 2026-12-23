@@ -3,10 +3,11 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { upsertStore, findStore, storeForAdapter, recordSale, reverseSale, hasCreditedSale } from '../core/ledger.js';
 import { sign, verify } from '../core/auth.js';
+import { normalizarEmail } from '../core/points.js';
 import { enSegundoPlano } from '../core/background.js';
 import { REFUND_EVENTS } from '../platforms/tiendanube.js';
 
-export function tiendanubeRoutes({ pool, tn, config, log }) {
+export function tiendanubeRoutes({ pool, tn, config, log, mailer = null }) {
   const r = express.Router();
 
   // Link para instalar desde fuera de Tienda Nube (ej. nuestra web).
@@ -28,27 +29,42 @@ export function tiendanubeRoutes({ pool, tn, config, log }) {
       const auth = await tn.exchangeCode(String(code));
       let store = await upsertStore(pool, { platform: 'tiendanube', ...auth });
       const adapterStore = storeForAdapter(store);
+      let info = {};
       try {
-        const info = await tn.getStoreInfo(adapterStore);
+        info = await tn.getStoreInfo(adapterStore);
         const { rows } = await pool.query(
           `UPDATE stores SET name = COALESCE($2, name), url = COALESCE($3, url) WHERE id = $1 RETURNING *`,
           [store.id, info.name, info.url]);
         store = rows[0];
-        // Empresa dueña: la que pidió vincular con "Vincular otra tienda" (state firmado) o la que ya tenía
-        // la tienda; si no hay ninguna, se crea una empresa nueva. La sesión abierta en este navegador no
-        // cuenta: una agencia puede instalar ZIGEME en tiendas de clientes distintos desde la misma compu.
-        const fromState = verify(config.sessionSecret, req.query.state)?.companyId;
-        const companyId = fromState || store.company_id;
-        if (companyId && companyId !== store.company_id) {
-          await pool.query(`UPDATE stores SET company_id = $2 WHERE id = $1`, [store.id, companyId]);
-          store.company_id = companyId;
-        } else if (!store.company_id) {
-          const { rows: [c] } = await pool.query(
-            `INSERT INTO companies (name, email) VALUES ($1,$2) RETURNING id`, [info.name, info.email]);
-          await pool.query(`UPDATE stores SET company_id = $2 WHERE id = $1`, [store.id, c.id]);
-          store.company_id = c.id;
-        }
       } catch (e) { log.warn('No se pudieron leer los datos de la tienda', e.message); }
+      const email = normalizarEmail(info.email);
+
+      // Empresa dueña: la que pidió vincular con "Vincular otra tienda" (state firmado) o la que ya tenía
+      // la tienda; si no hay ninguna, se crea una empresa nueva. La sesión abierta en este navegador no
+      // cuenta: una agencia puede instalar ZIGEME en tiendas de clientes distintos desde la misma compu.
+      const fromState = verify(config.sessionSecret, req.query.state)?.companyId;
+      const companyId = fromState || store.company_id;
+      let bienvenida = false;
+      if (!companyId) {
+        const { rows: [c] } = await pool.query(
+          `INSERT INTO companies (name, email) VALUES ($1,$2) RETURNING id`, [info.name || null, email]);
+        store.company_id = c.id;
+        bienvenida = !!email;
+      } else {
+        store.company_id = companyId;
+        // Si al instalar no se pudieron leer los datos de la tienda, se completan ahora.
+        if (email) {
+          const { rowCount } = await pool.query(
+            `UPDATE companies SET email = $2, name = COALESCE(name, $3) WHERE id = $1 AND email IS NULL AND login_email IS NULL`,
+            [companyId, email, info.name || null]);
+          bienvenida = rowCount > 0;
+        }
+      }
+      await pool.query(`UPDATE stores SET company_id = $2 WHERE id = $1`, [store.id, store.company_id]);
+      if (bienvenida && mailer) {
+        enSegundoPlano(mailer.sendBienvenidaComercio(email, { tienda: store.name, link: `${config.appUrl}/app#comercio`, soporte: config.supportEmail }),
+          log, 'No se pudo mandar el email de bienvenida');
+      }
       await tn.registerWebhooks(adapterStore, config.appUrl);
 
       const session = sign(config.sessionSecret, { storeId: store.id, companyId: Number(store.company_id) || null }, 8 * 3600);

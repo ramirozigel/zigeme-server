@@ -161,17 +161,14 @@ test('panel de administrador: entrada, tiendas, suspensión, soporte y socios', 
     assert.equal(ediciones[1].detail.email, 'ana@mail.com → ana.nueva@mail.com');
     assert.match(await (await get(`/admin/socios/${persona.id}`)).text(), /Cambios anteriores/);
 
-    // Mandar el link de "cambiar la clave" a un socio y a una empresa.
+    // Mandar el link de "cambiar la clave" a un socio.
     await post(`/admin/socios/${persona.id}/clave`, {});
     assert.equal(enviados.at(-1).to, 'ana.nueva@mail.com');
     assert.match(enviados.at(-1).reset, /\/app#clave=[A-Za-z0-9_-]{40,}$/);
     const { rows: [reset] } = await pool.query(`SELECT kind, account_id FROM password_resets ORDER BY id DESC LIMIT 1`);
     assert.deepEqual([reset.kind, Number(reset.account_id)], ['person', Number(persona.id)]);
-    await pool.query(`UPDATE companies SET login_email = 'morph@demo.com' WHERE id = $1`, [c.id]);
-    await post(`/admin/tiendas/${store.id}/clave`, {});
-    assert.equal(enviados.at(-1).to, 'morph@demo.com');
     const { rows: links } = await pool.query(`SELECT detail FROM admin_audit WHERE action = 'send_reset' ORDER BY id`);
-    assert.deepEqual(links.map((l) => l.detail.email), ['ana.nueva@mail.com', 'morph@demo.com']);
+    assert.deepEqual(links.map((l) => l.detail.email), ['ana.nueva@mail.com']);
 
     // Salir cierra la sesión en el servidor.
     const sesion = cookies.zg_admin;

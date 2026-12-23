@@ -81,15 +81,13 @@ test('olvidé mi clave: cliente y empresa', { skip: !url && 'sin TEST_DATABASE_U
     await pool.query(`UPDATE password_resets SET expires_at = now() - interval '1 second'`);
     assert.equal((await post('/api/password/reset', { token: f2.testLink.split('#clave=')[1], password: 'clave-nueva-2' })).status, 400);
 
-    // Empresa: el link de cliente no sirve para la empresa y viceversa.
-    assert.deepEqual(await (await post('/api/password/forgot', { kind: 'company', id: 'ana@mail.com' })).json(), { ok: true });
     // Un Host falso no puede cambiar el dominio del link.
-    const fc = await (await post('/api/password/forgot', { kind: 'company', id: 'Empresa@Demo.com' }, { 'x-forwarded-host': 'sitio-trucho.com' })).json();
-    assert.match(fc.testLink, /^https:\/\/zigeme\.test\//);
-    const rc = await (await post('/api/password/reset', { token: fc.testLink.split('#clave=')[1], password: 'empresa-nueva' })).json();
-    assert.equal(rc.kind, 'company');
-    assert.equal((await fetch(`${base}/api/company/me`, { headers: { authorization: `Bearer ${rc.token}` } })).status, 200);
-    assert.equal((await post('/api/company/sessions', { email: 'empresa@demo.com', password: 'empresa-nueva' })).status, 200);
+    await pool.query(`UPDATE password_resets SET created_at = now() - interval '2 minutes'`);
+    const f3 = await (await post('/api/password/forgot', { id: 'ana@mail.com' }, { 'x-forwarded-host': 'sitio-trucho.com' })).json();
+    assert.match(f3.testLink, /^https:\/\/zigeme\.test\//);
+    // Los comercios no tienen clave: un link viejo de empresa ya no sirve.
+    await pool.query(`UPDATE password_resets SET kind = 'company'`);
+    assert.equal((await post('/api/password/reset', { token: f3.testLink.split('#clave=')[1], password: 'empresa-nueva' })).status, 400);
   } finally {
     server.close();
     await pool.end();

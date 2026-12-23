@@ -1,16 +1,24 @@
-// API del panel de empresa: login propio (email y clave) y administración de varias tiendas.
+// API del panel de empresa: login propio (código de un solo uso por email) y administración de varias tiendas.
 // Autenticación: "Authorization: Bearer <token>" con { companyId }.
 import express from 'express';
-import { hashPassword, checkPassword, sign, verify, readCookie } from '../core/auth.js';
+import crypto from 'node:crypto';
+import { sign, verify, readCookie } from '../core/auth.js';
 import { normalizarEmail, normalizarDni } from '../core/points.js';
 import { recordSale, httpError, storeForAdapter } from '../core/ledger.js';
+import { enSegundoPlano } from '../core/background.js';
 import { htmlResumen, asuntoResumen } from '../core/emailResumen.js';
 import { NIVELES, programaNiveles, validarNiveles, nivelPorGasto } from '../core/niveles.js';
 
-const TOKEN_TTL = 7 * 86400;
+const TOKEN_TTL = 7 * 86400;     // entrada desde Tienda Nube
+const SESION_CORTA = 12 * 3600;  // entrada con código
+const SESION_LARGA = 30 * 86400; // con "Mantenerme conectado por 30 días"
+const CODIGO_MIN = 10;
+const CODIGOS_POR_HORA = 5;
+const INTENTOS = 5;
+const hashCode = (code) => crypto.createHash('sha256').update(String(code)).digest('hex');
 const MAX_LOGO = 300 * 1024; // data URL
 
-export function companyRoutes({ pool, config, adapterFor = () => null }) {
+export function companyRoutes({ pool, config, adapterFor = () => null, mailer, log = console }) {
   const r = express.Router();
   r.use(express.json({ limit: '1mb' }));
 
@@ -19,7 +27,7 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
     if (!e.status) console.error(e);
     res.status(e.status || 500).json({ error: e.status ? e.message : 'Error inesperado' });
   });
-  const tokenFor = (companyId) => sign(config.sessionSecret, { companyId: Number(companyId), kind: 'company' }, TOKEN_TTL);
+  const tokenFor = (companyId, ttl = TOKEN_TTL) => sign(config.sessionSecret, { companyId: Number(companyId), kind: 'company' }, ttl);
 
   function auth(req) {
     const data = verify(config.sessionSecret, (req.headers.authorization || '').replace(/^Bearer /i, ''));
@@ -36,14 +44,62 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
     return s;
   }
 
-  // Login con email y clave.
+  // Email con el que entra cada empresa: el que eligió o, si no cambió nada, el que tiene en Tienda Nube.
+  const EMAIL_ACCESO = `COALESCE(login_email, lower(trim(email)))`;
+  const emailValido = (e) => !!e && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
+
+  // Crea y manda un código. Se guarda exista o no la cuenta: así los límites no revelan qué emails están registrados.
+  async function mandarCodigo(email, { companyId = null, existe = true } = {}) {
+    const { rows: [k] } = await pool.query(
+      `SELECT COUNT(*)::int AS hora, COUNT(*) FILTER (WHERE created_at > now() - interval '1 minute'
+                AND used_at IS NULL AND attempts < $3 AND company_id IS NOT DISTINCT FROM $2)::int AS reciente
+       FROM company_codes WHERE email = $1 AND created_at > now() - interval '1 hour'`, [email, companyId, INTENTOS]);
+    if (k.reciente) return; // el que se mandó hace menos de un minuto sigue sirviendo
+    if (k.hora >= CODIGOS_POR_HORA) throw httpError(429, 'Pediste varios códigos seguidos. Esperá una hora o entrá con tu Tienda Nube.');
+    const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+    await pool.query(`DELETE FROM company_codes WHERE created_at < now() - interval '1 day'`);
+    await pool.query(
+      `INSERT INTO company_codes (company_id, email, code_hash, expires_at) VALUES ($1,$2,$3, now() + make_interval(mins => $4))`,
+      [companyId, email, hashCode(code), CODIGO_MIN]);
+    // Sin esperar, para que la respuesta tarde lo mismo exista o no la cuenta.
+    if (existe) enSegundoPlano(mailer.sendCompanyCode(email, code, CODIGO_MIN), log, 'No se pudo mandar el código al comercio');
+  }
+
+  // Revisa el último código pedido. Cada intento cuenta antes de comparar y el código sirve una sola vez.
+  async function usarCodigo(code, { email = null, companyId = null }) {
+    const { rows: [c] } = await pool.query(
+      `UPDATE company_codes SET attempts = attempts + 1
+       WHERE id = (SELECT id FROM company_codes WHERE company_id IS NOT DISTINCT FROM $1 AND ($2::text IS NULL OR email = $2) ORDER BY id DESC LIMIT 1)
+         AND used_at IS NULL AND expires_at > now() AND attempts < $3
+       RETURNING id, email, code_hash`, [companyId, email, INTENTOS]);
+    if (!c) throw httpError(400, 'El código venció o ya no sirve. Pedí uno nuevo.');
+    if (c.code_hash !== hashCode(String(code || '').replace(/\s/g, ''))) throw httpError(400, 'Código incorrecto');
+    const { rowCount } = await pool.query(`UPDATE company_codes SET used_at = now() WHERE id = $1 AND used_at IS NULL`, [c.id]);
+    if (!rowCount) throw httpError(400, 'El código venció o ya no sirve. Pedí uno nuevo.');
+    return c.email;
+  }
+
+  // Entrada del comercio: 1) pide el código con su email.
+  r.post('/code', wrap(async (req, res) => {
+    const email = normalizarEmail(req.body.email);
+    if (!emailValido(email)) throw httpError(400, 'Email inválido');
+    const { rowCount } = await pool.query(`SELECT 1 FROM companies WHERE ${EMAIL_ACCESO} = $1`, [email]);
+    await mandarCodigo(email, { existe: rowCount > 0 });
+    res.json({ ok: true });
+  }));
+
+  // 2) entra con el código. Con "remember" queda conectado 30 días en ese dispositivo.
+  // Un mismo email puede tener más de una empresa (instaló cada tienda por separado): se devuelven todas para elegir.
   r.post('/sessions', wrap(async (req, res) => {
     const email = normalizarEmail(req.body.email);
-    const { rows: [c] } = await pool.query(`SELECT id, password_hash FROM companies WHERE login_email = $1`, [email]);
-    if (!c?.password_hash || !(await checkPassword(req.body.password || '', c.password_hash))) {
-      throw httpError(401, 'Email o clave incorrectos');
-    }
-    res.json({ token: tokenFor(c.id) });
+    if (!email) throw httpError(400, 'Email inválido');
+    await usarCodigo(req.body.code, { email });
+    const { rows } = await pool.query(
+      `SELECT id, name, (SELECT string_agg(s.name, ', ' ORDER BY s.id) FROM stores s WHERE s.company_id = c.id) AS tiendas
+       FROM companies c WHERE ${EMAIL_ACCESO} = $1 ORDER BY id`, [email]);
+    if (!rows.length) throw httpError(400, 'El código venció o ya no sirve. Pedí uno nuevo.');
+    const ttl = req.body.remember === true ? SESION_LARGA : SESION_CORTA;
+    res.json({ empresas: rows.map((c) => ({ name: c.name || c.tiendas || 'Tu empresa', tiendas: c.tiendas, token: tokenFor(c.id, ttl) })) });
   }));
 
   // Entrada desde "Mis aplicaciones" de Tienda Nube: la instalación dejó una cookie firmada.
@@ -61,7 +117,7 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
   r.get('/me', wrap(async (req, res) => {
     const companyId = auth(req);
     const { rows: [c] } = await pool.query(
-      `SELECT id, name, email, login_email AS "loginEmail", password_hash IS NOT NULL AS "hasPassword" FROM companies WHERE id = $1`, [companyId]);
+      `SELECT id, name, ${EMAIL_ACCESO} AS "accessEmail" FROM companies WHERE id = $1`, [companyId]);
     if (!c) throw httpError(401, 'Iniciá sesión como empresa');
     const { rows: stores } = await pool.query(
       `SELECT id, name, url, platform, status, color, logo, welcome_coupon_pct::float AS "welcomePct", purchase_email AS "emailCompra", installed_at AS "installedAt",
@@ -71,17 +127,24 @@ export function companyRoutes({ pool, config, adapterFor = () => null }) {
     res.json({ empresa: c, tiendas: stores, soporte: data?.soporte ? true : undefined });
   }));
 
-  // Crear o cambiar el acceso con email y clave (para entrar sin pasar por Tienda Nube).
-  r.post('/credentials', wrap(async (req, res) => {
+  // Nombre de la empresa y email con el que entra. El email nuevo se guarda recién al confirmarlo con un código.
+  r.post('/access', wrap(async (req, res) => {
     const companyId = auth(req);
     const email = normalizarEmail(req.body.email);
+    if (!emailValido(email)) throw httpError(400, 'Email inválido');
     const name = String(req.body.name || '').trim().slice(0, 80) || null;
-    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw httpError(400, 'Email inválido');
-    if (!req.body.password || req.body.password.length < 8) throw httpError(400, 'La clave debe tener al menos 8 caracteres');
-    await pool.query(
-      `UPDATE companies SET login_email = $2, password_hash = $3, name = COALESCE($4, name) WHERE id = $1`,
-      [companyId, email, await hashPassword(req.body.password), name]);
-    res.json({ ok: true });
+    const { rows: [c] } = await pool.query(
+      `UPDATE companies SET name = COALESCE($2, name) WHERE id = $1 RETURNING ${EMAIL_ACCESO} AS email`, [companyId, name]);
+    if (c.email === email) return res.json({ ok: true });
+    await mandarCodigo(email, { companyId });
+    res.json({ ok: true, confirmar: email });
+  }));
+
+  r.post('/access/confirm', wrap(async (req, res) => {
+    const companyId = auth(req);
+    const email = await usarCodigo(req.body.code, { companyId });
+    await pool.query(`UPDATE companies SET login_email = $2 WHERE id = $1`, [companyId, email]);
+    res.json({ ok: true, email });
   }));
 
   // Link para vincular otra tienda de Tienda Nube a esta empresa.
